@@ -43,10 +43,11 @@
   const DEFAULTS = {
     theme: 'auto', notation: 'pl', chords: 'show', repeatChords: true, fontSize: 19, keepScreenOn: true, volumeKeys: true,
     books: ['koledy'], sessionBooks: null, speedLevel: 10, serverUrl: 'https://spiewajmy.gaw.ovh', hostName: 'Prowadzący', channel: 'stable', followMe: true, diagrams: true, autoSongs: true, instrument: 'guitar',
-    notesMode: false, notesZoom: 100, flute: false, fluteSystem: 'niem', noteNames: 'off', simpleChords: false, refrains: 'auto', notesShort: false,
+    notesMode: false, notesZoom: 100, flute: false, fluteSystem: 'niem', noteNames: 'off', refrains: 'auto', notesShort: false,
   };
   const settings = Object.assign({}, DEFAULTS, store.get('settings', {}));
   if (/^https?:\/\/koledujmy\./.test(settings.serverUrl)) settings.serverUrl = DEFAULTS.serverUrl; // dawny adres
+  delete settings.simpleChords; // dawny przełącznik „Prostsze akordy, gdy są”: teraz część trybu „Łatwe”
   const saveSettings = () => store.set('settings', settings);
   let favs = new Set(store.get('favs', []));
   let printList = store.get('printList', []);
@@ -406,9 +407,10 @@
   function prefs(id) { return Object.assign({ t: 0, l: settings.speedLevel, c: null, n: null, v: null, f: null }, songPrefs[id] || {}); }
   // Wariant akordów (np. „Prostsze akordy”) – tylko gdy pieśń go ma
   function hasVariant(s) { return !!(s.song.variants && s.song.variants.length); }
-  // „Prostsze akordy” z ustawień dotyczą tylko wersji uproszczonych, nie innych melodii
+  const chordMode = id => prefs(id).c || settings.chords;
+  // Tryb „Łatwe” sam wybiera wersję uproszczoną, ale nigdy inną melodię
   function simpleVariant(s) { return hasVariant(s) && /prost/i.test(s.song.variants[0].name || ''); }
-  function variantDefault(s) { return simpleVariant(s) && !!settings.simpleChords; }
+  function variantDefault(s) { return simpleVariant(s) && chordMode(s.id) === 'easy'; }
   function variantOn(s) { if (!hasVariant(s)) return false; const v = prefs(s.id).v; return v === null || v === undefined ? variantDefault(s) : !!v; }
   function songFor(s) { return variantOn(s) ? Kol.applyVariant(s.song, 0) : s.song; }
   function variantSwitch(s) {
@@ -616,7 +618,7 @@
     if (!s) return '<div class="empty">Nie ma takiej pieśni.</div>';
     if (s.song.link && !Kol.hasText(s.song)) return linkView(s);
     const p = prefs(s.id);
-    const mode = p.c || settings.chords;
+    const mode = chordMode(s.id);
     const vOn = variantOn(s);
     const r = Kol.renderSong(songFor(s), { transpose: p.t, notation: settings.notation, chords: mode, repeatChords: settings.repeatChords, refrains: view.refrains });
     view.rendered = r;
@@ -873,7 +875,7 @@
     sortedQueue() { return this.queue.slice().sort((a, b) => b.voters.length - a.voters.length || a.at - b.at); },
     show(id, transpose) {
       const p = prefs(id);
-      this.current = { id, t: transpose === undefined ? p.t : transpose, li: 0, mode: p.c || settings.chords, rep: settings.repeatChords, v: byId[id] ? variantOn(byId[id]) : false };
+      this.current = { id, t: transpose === undefined ? p.t : transpose, li: 0, mode: chordMode(id), rep: settings.repeatChords, v: byId[id] ? variantOn(byId[id]) : false };
       this.queue = this.queue.filter(q => q.id !== id);
       this.sendState();
     },
@@ -1299,10 +1301,9 @@
         <div class="setrow"><div>Nie wygaszaj ekranu<div class="d">podczas śpiewania i sesji</div></div>${sw('keepScreenOn')}</div></div>
       <div class="card"><h2>Akordy</h2>
         <div class="setrow"><div>Zapis akordów<div class="d">polski: a, H, B · międzynarodowy: Am, B, Bb</div></div>${seg('notation', [['pl', 'Polski'], ['int', 'Międzynar.']])}</div>
-        <div class="setrow"><div>Domyślnie</div>${seg('chords', [['show', 'Akordy'], ['easy', 'Łatwe'], ['hide', 'Bez']])}</div>
+        <div class="setrow"><div>Domyślnie<div class="d">Łatwe: z kapodastrem; mniej akordów, gdy jest prostsza wersja (${songs.filter(simpleVariant).length})</div></div>${seg('chords', [['show', 'Akordy'], ['easy', 'Łatwe'], ['hide', 'Bez']])}</div>
         <div class="setrow"><div>Diagramy chwytów<div class="d">ukulele w stroju G C E A</div></div>${seg('instrument', [['guitar', 'Gitara'], ['ukulele', 'Ukulele']])}</div>
         <div class="setrow"><div>Powtarzaj chwyty w kolejnych zwrotkach<div class="d">szare chwyty z pierwszej zwrotki i refrenu – także nad tekstem (według sylab)</div></div>${sw('repeatChords')}</div>
-        <div class="setrow"><div>Prostsze akordy, gdy są<div class="d">niektóre pieśni mają drugą wersję z mniejszą liczbą akordów (${songs.filter(simpleVariant).length}); przełącznik jest też nad tekstem pieśni</div></div>${sw('simpleChords')}</div>
         ${native.has ? `<div class="setrow"><div>Klawisze głośności przewijają<div class="d">bez autoprzewijania: strona w dół/górę; z nim: prędkość</div></div>${sw('volumeKeys')}</div>` : ''}</div>
       <div class="card"><h2>Nuty</h2>
         <div class="setrow"><div>Tryb z nutami<div class="d">pokazuj nuty zamiast tekstu z akordami, gdy pieśń je ma (${notesInfo()}); przycisk ♪ przy pieśni przełącza widok</div></div>${sw('notesMode')}</div>
@@ -1432,9 +1433,9 @@
     $$('[data-tr]').forEach(b => b.onclick = () => fluteOn() ? fluteStep(parseInt(b.dataset.tr, 10)) : setTranspose(((prefs(id).t + parseInt(b.dataset.tr, 10)) + 18) % 12 - 6));
     $('#tonotes')?.addEventListener('click', e => { const t = parseInt(e.currentTarget.dataset.t, 10); setTranspose(t); toast(t ? 'Akordy w tonacji nut' : 'Akordy w tonacji śpiewnika'); });
     $('#mode')?.addEventListener('click', () => {
-      const order = ['show', 'easy', 'hide']; const cur = prefs(id).c || settings.chords;
+      const order = ['show', 'easy', 'hide']; const cur = chordMode(id);
       const next = order[(order.indexOf(cur) + 1) % 3]; setPref(id, 'c', next);
-      if (Session.active && Session.current && Session.current.id === id) { Session.current.mode = next; Session.sendState(); }
+      if (Session.active && Session.current && Session.current.id === id) { Session.current.mode = next; Session.current.v = variantOn(byId[id]); Session.sendState(); }
       keepScroll(render); toast({ show: 'Akordy oryginalne', easy: 'Łatwe chwyty (z kapodastrem)', hide: 'Bez akordów' }[next]);
     });
     $$('[data-var]').forEach(b => b.onclick = () => {
