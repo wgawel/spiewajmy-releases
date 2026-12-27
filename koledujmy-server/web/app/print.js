@@ -490,7 +490,7 @@
     return best;
   }
 
-  /** items: [{ id, title, meta, html, brief }] (brief: ta sama pieśń z powtórzonymi refrenami skróconymi do początku); opts: { format, toc, title, newPage, chords } → { html, css, pages, fmt } */
+  /** items: [{ id, title, meta, html, brief }] (brief: ta sama pieśń z powtórzonymi refrenami skróconymi do początku); opts: { format, toc, title, newPage, chords, spread, fill } → { html, css, pages, fmt } */
   function layout(items, opts) {
     const f = FORMATS[opts.format] || FORMATS.a5;
     const [mt, mr, mb, ml] = f.m;
@@ -524,27 +524,43 @@
       return { it, multi: flowBest(it, f, W, colW, H) };
     });
 
+    // Liczba stron spisu treści i tytułu jest potrzebna już przy układaniu: od niej zależy, która strona jest parzysta
+    const front = frontPages(items, blocks, opts, f, W, H, m);
+
     // 2) Układanie pieśni na stronach (pieśń nigdy nie dzieli się między strony, jeśli mieści się na jednej)
-    const pages = [];
+    let pages = [];
     let page = null;
-    const newPage = () => { page = { blocks: [], used: 0 }; pages.push(page); return page; };
-    for (const b of blocks) {
-      b.page = null;
-      if (b.multi) {
-        newPage(); b.page = pages.length;
-        b.multi.forEach((h, i) => { if (i) newPage(); page.blocks.push(h); page.used = H; });
-        continue;
-      }
+    const newPage = () => { page = { blocks: [], songs: [], used: 0 }; pages.push(page); return page; };
+    const put = (b, own) => {
       const need = b.lay.h + (page && page.blocks.length ? GAP * MM : 0);
-      if (!page || opts.newPage || page.used + need > H) newPage();
+      if (!page || own || opts.newPage || page.used + need > H) newPage();
       page.used += page.blocks.length ? b.lay.h + GAP * MM : b.lay.h;
-      page.blocks.push(b.html);
-      b.page = pages.length;
+      page.blocks.push(b.html); page.songs.push(b);
+    };
+    // Rozkładówka: pieśń na dwóch (czterech…) stronach zaczyna się na parzystej, żeby po otwarciu zeszytu było widać obie naraz
+    const spread = b => opts.spread && blocks.length > 1 && b.multi && b.multi.length % 2 === 0;
+    let blank = 0, moved = 0;
+    const queue = [...blocks];
+    while (queue.length) {
+      const b = queue.shift();
+      if (!b.multi) { put(b); continue; }
+      if (spread(b) && (front.count + pages.length) % 2 === 0) { // następna strona jest nieparzysta: trzeba jednej strony więcej
+        let i = pages.length - 1;
+        while (i >= 0 && !pages[i].fixed && pages[i].songs.length < 2) i--;
+        const next = opts.fill ? queue.findIndex(x => !x.multi) : -1;
+        if (i >= 0 && !pages[i].fixed) { // rozdzielamy ostatnią stronę z kilkoma pieśniami: kolejność bez zmian
+          const p = pages[i], last = p.songs.pop(); p.blocks.pop();
+          pages.splice(i + 1, 0, { blocks: [last.html], songs: [last], used: last.lay.h });
+        } else if (next >= 0) { put(queue.splice(next, 1)[0], true); moved++; }
+        else { newPage(); blank++; }
+      }
+      b.multi.forEach((h, k) => { newPage(); page.blocks.push(h); page.used = H; page.fixed = spread(b); if (!k) page.songs.push(b); });
     }
+    pages.forEach((p, i) => p.songs.forEach(b => { b.page = i + 1; }));
 
     // 2b) Pieśń sama na stronie dostaje większą czcionkę, jeśli zostaje dużo miejsca (lepiej czytelna)
     for (const pg of pages) {
-      const own = blocks.filter(b => b.lay && pages[b.page - 1] === pg);
+      const own = pg.songs.filter(b => b.lay);
       if (own.length !== 1 || pg.blocks.length !== 1) continue;
       const b = own[0];
       for (let size = b.lay.size + 0.5; size <= f.base + 1.5 + 0.01; size += 0.5) {
@@ -561,35 +577,40 @@
     }
 
     // 3) Spis treści (strony liczone od początku dokumentu)
-    let front = [];
-    if (opts.toc || opts.title) {
-      m.style.width = W + 'px';
-      const head = `${opts.title ? `<div class="kp-tt">${esc(opts.title)}</div><div class="kp-tsub">${items.length} ${plural(items.length)}</div>` : ''}${opts.toc ? '<div class="kp-toch">Spis treści</div>' : ''}`;
-      m.innerHTML = `<div style="font-size:${f.toc}pt">${head}<div class="kp-toc"><span class="t">X</span><span class="d"></span><span class="p">99</span></div></div>`;
-      const box = m.firstElementChild;
-      const headH = box.lastElementChild.getBoundingClientRect().top - box.getBoundingClientRect().top;
-      const rowH = box.lastElementChild.getBoundingClientRect().height;
-      if (!opts.toc) front = [`<div style="font-size:${f.toc}pt">${head}</div>`];
-      else {
-        const per1 = Math.max(1, Math.floor((H - headH) / rowH)), per = Math.max(1, Math.floor(H / rowH));
-        const nToc = blocks.length <= per1 ? 1 : 1 + Math.ceil((blocks.length - per1) / per);
-        const rows = blocks.map(b => `<div class="kp-toc"><span class="t">${esc(b.it.title)}</span><span class="d"></span><span class="p">${b.page + nToc}</span></div>`);
-        for (let i = 0, p = 0; i < rows.length || p === 0; p++) {
-          const n = p === 0 ? per1 : per;
-          front.push(`<div style="font-size:${f.toc}pt">${p === 0 ? head : ''}${rows.slice(i, i + n).join('')}</div>`);
-          i += n;
-        }
-      }
-    }
+    const frontHtml = front.html();
     m.innerHTML = '';
 
-    const all = front.map(h => [h]).concat(pages.map(p => p.blocks));
+    const all = frontHtml.map(h => [h]).concat(pages.map(p => p.blocks));
     const pageCss = `width:${f.w}mm;height:${f.h - 0.4}mm`;
     const inCss = `top:${mt}mm;left:${ml}mm;right:${mr}mm;bottom:${mb}mm`;
     const numCss = `bottom:${Math.max(4, mb / 2 - 2)}mm`;
-    const pagesHtml = all.map((bl, i) => `<div class="kp-page" style="${pageCss}"><div class="kp-in" style="${inCss}">${bl.join('')}</div>${i > 0 || !front.length ? `<div class="kp-num" style="${numCss}">${i + 1}</div>` : ''}</div>`).join('');
+    const pagesHtml = all.map((bl, i) => `<div class="kp-page" style="${pageCss}"><div class="kp-in" style="${inCss}">${bl.join('')}</div>${i > 0 || !frontHtml.length ? `<div class="kp-num" style="${numCss}">${i + 1}</div>` : ''}</div>`).join('');
     const css = CSS.replace('var(--kp-w) var(--kp-h)', `${f.w}mm ${f.h}mm`);
-    return { pages: all.length, css, body: `<div class="kp${opts.chords ? '' : ' nochords'}">${pagesHtml}</div>`, fmt: opts.format };
+    return { pages: all.length, blank, moved, starts: blocks.map(b => ({ id: b.it.id, page: b.page + frontHtml.length, count: b.multi ? b.multi.length : 1 })), css, body: `<div class="kp${opts.chords ? '' : ' nochords'}">${pagesHtml}</div>`, fmt: opts.format };
+  }
+
+  // Strona tytułowa i spis treści: liczba stron (znana przed układaniem pieśni) i gotowy HTML (gdy pieśni mają już numery stron)
+  function frontPages(items, blocks, opts, f, W, H, m) {
+    if (!opts.toc && !opts.title) return { count: 0, html: () => [] };
+    m.style.width = W + 'px';
+    const head = `${opts.title ? `<div class="kp-tt">${esc(opts.title)}</div><div class="kp-tsub">${items.length} ${plural(items.length)}</div>` : ''}${opts.toc ? '<div class="kp-toch">Spis treści</div>' : ''}`;
+    if (!opts.toc) return { count: 1, html: () => [`<div style="font-size:${f.toc}pt">${head}</div>`] };
+    m.innerHTML = `<div style="font-size:${f.toc}pt">${head}<div class="kp-toc"><span class="t">X</span><span class="d"></span><span class="p">99</span></div></div>`;
+    const box = m.firstElementChild;
+    const headH = box.lastElementChild.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    const rowH = box.lastElementChild.getBoundingClientRect().height;
+    const per1 = Math.max(1, Math.floor((H - headH) / rowH)), per = Math.max(1, Math.floor(H / rowH));
+    const count = blocks.length <= per1 ? 1 : 1 + Math.ceil((blocks.length - per1) / per);
+    return { count, html: () => {
+      const rows = [...blocks].sort((a, b) => a.page - b.page).map(b => `<div class="kp-toc"><span class="t">${esc(b.it.title)}</span><span class="d"></span><span class="p">${b.page + count}</span></div>`);
+      const out = [];
+      for (let i = 0, p = 0; i < rows.length || p === 0; p++) {
+        const n = p === 0 ? per1 : per;
+        out.push(`<div style="font-size:${f.toc}pt">${p === 0 ? head : ''}${rows.slice(i, i + n).join('')}</div>`);
+        i += n;
+      }
+      return out;
+    } };
   }
 
   function plural(n) { return n === 1 ? 'pieśń' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? 'pieśni' : 'pieśni'; }

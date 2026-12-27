@@ -50,7 +50,7 @@
   const saveSettings = () => store.set('settings', settings);
   let favs = new Set(store.get('favs', []));
   let printList = store.get('printList', []);
-  const printOpts = Object.assign({ format: 'a5', toc: true, chords: true, notes: false, names: 'off', flute: false, fingers: 'under', newPage: false, title: '' }, store.get('printOpts', {}));
+  const printOpts = Object.assign({ format: 'a5', toc: true, chords: true, notes: false, names: 'off', flute: false, fingers: 'under', newPage: false, spread: true, fill: false, title: '' }, store.get('printOpts', {}));
   let userSongs = store.get('userSongs', {}); // id -> cho
   let songPrefs = store.get('songPrefs', {}); // id -> {t, s, c}
 
@@ -1610,6 +1610,8 @@
         <div class="setrow"><div>Na flet prosty<div class="d">łatwa tonacja i skala fletu sopranowego; akordy w tekście też w tej tonacji</div></div>${psw('flute')}</div>${o.flute ? `<div class="setrow"><div>Chwyty fletu<div class="d">rysunki</div></div>${pseg('fingers', [['off', 'Bez'], ['set', 'Zestaw'], ['under', 'Pod nutami']])}</div>
         <div class="setrow"><div>System fletu<div class="d">różnią się chwytami f, fis i gis</div></div><div class="seg-ctl">${Object.entries(fluteSystems).map(([v, n]) => `<button data-fsys="${v}" class="${settings.fluteSystem === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>` : ''}` : ''}
         <div class="setrow"><div>Każda pieśń od nowej strony<div class="d">wyłączone: krótkie pieśni dzielą stronę</div></div>${psw('newPage')}</div>
+        <div class="setrow"><div>Długie pieśni na dwóch stronach obok siebie<div class="d">zaczynają się na stronie parzystej, więc w złożonym zeszycie widać obie strony bez przewracania; czasem zostaje przed nimi pusta strona</div></div>${psw('spread')}</div>
+        ${o.spread ? `<div class="setrow"><div>Zamiast pustej strony krótsza pieśń<div class="d">przesuwa ją z dalszej części, więc zmienia kolejność</div></div>${psw('fill')}</div>` : ''}
         <div class="setrow"><div style="flex:1">Tytuł na pierwszej stronie<input id="p-title" type="text" value="${esc(o.title)}" placeholder="np. Kolędy – Wigilia 2026" style="margin-top:6px;width:100%"></div></div>
         <p class="d" style="margin:8px 0 0">Każda pieśń mieści się na jednej stronie: dłuższe mają powtórzone refreny skrócone do początku, dwa łamy albo mniejszą, ale czytelną czcionkę. Tylko bardzo długie, zwłaszcza z nutami, przechodzą na kolejną stronę, a refren jest na niej znów cały.</p></div>
       <div class="btns" style="margin:4px 0 24px"><button class="btn" id="p-go"${printList.length ? '' : ' disabled'}>${icon('print', 'width="18" height="18"')} Utwórz PDF / drukuj</button></div>
@@ -1618,7 +1620,7 @@
   function bindPrint() {
     const re = () => keepScroll(render);
     $$('[data-pset]').forEach(b => b.onclick = () => { printOpts[b.dataset.pset] = b.dataset.val; savePrint(); re(); });
-    $$('[data-ptoggle]').forEach(b => b.onclick = () => { printOpts[b.dataset.ptoggle] = !printOpts[b.dataset.ptoggle]; savePrint(); b.classList.toggle('on', printOpts[b.dataset.ptoggle]); if (['notes', 'flute'].includes(b.dataset.ptoggle)) re(); });
+    $$('[data-ptoggle]').forEach(b => b.onclick = () => { printOpts[b.dataset.ptoggle] = !printOpts[b.dataset.ptoggle]; savePrint(); b.classList.toggle('on', printOpts[b.dataset.ptoggle]); if (['notes', 'flute', 'spread'].includes(b.dataset.ptoggle)) re(); });
     $$('[data-fsys]').forEach(b => b.onclick = () => { settings.fluteSystem = b.dataset.fsys; saveSettings(); re(); });
     $$('[data-pmove]').forEach(b => b.onclick = () => { const [i, d] = b.dataset.pmove.split(':').map(Number); const j = i + d; if (j < 0 || j >= printList.length) return; [printList[i], printList[j]] = [printList[j], printList[i]]; savePrint(); re(); });
     $$('[data-prm]').forEach(b => b.onclick = () => { printList.splice(+b.dataset.prm, 1); savePrint(); re(); });
@@ -1696,7 +1698,7 @@
         return { id, notes: nt, title: s.song.title, meta: meta.join(' · '), html: text('full'), brief: text('short') };
       });
       let res;
-      try { res = KolPrint.layout(items, { format: o.format, toc: o.toc, title: o.title, newPage: o.newPage, chords: o.chords }); }
+      try { res = KolPrint.layout(items, { format: o.format, toc: o.toc, title: o.title, newPage: o.newPage, chords: o.chords, spread: o.spread, fill: o.fill }); }
       catch (e) { console.error(e); toast('Nie udało się przygotować wydruku'); return; }
       const name = (o.title || 'Śpiewnik Śpiewajmy').replace(/[\\/:*?"<>|]+/g, ' ');
       if (native.has) {
