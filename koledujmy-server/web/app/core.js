@@ -702,6 +702,23 @@
     return { html, capo, shift, chordsUsed: used, hasChords: hasChords(song) };
   }
 
+  // ---------- Dołączanie do sesji ----------
+  const PRIVATE_IP = /^(?:10\.\d+|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+$/;
+  /**
+   * Kod sesji, link albo treść kodu QR → { room, page, ws } lub null. Przyjmuje tylko nasz serwer (base) i adresy sieci domowej,
+   * żeby cudzy kod QR nie podłączył aplikacji do obcej strony.
+   */
+  function joinTarget(text, base) {
+    const t = String(text || '').trim(), root = base.replace(/\/+$/, '');
+    const global_ = room => ({ room, page: `${root}/?r=${room}`, ws: root.replace(/^http/, 'ws') + '/ws' });
+    const code = t.replace(/[\s-]+/g, '').toUpperCase();
+    if (/^[A-Z0-9]{3,12}$/.test(code)) return global_(code);
+    let u; try { u = new URL(/^https?:\/\//i.test(t) ? t : 'http://' + t); } catch (e) { return null; }
+    if (PRIVATE_IP.test(u.hostname) && u.protocol === 'http:') { const host = u.hostname + ':' + (u.port || (/^https?:/i.test(t) ? 80 : 8080)); return { room: 'lan', page: `http://${host}/`, ws: `ws://${host}/ws` }; }
+    const r = (u.searchParams.get('r') || '').toUpperCase();
+    return u.host === new URL(root).host && /^[A-Z0-9]{3,12}$/.test(r) ? global_(r) : null;
+  }
+
   // ---------- Bicie (rytm gitary) ----------
   // Zapis: grupy oddzielone spacją = kolejne miary taktu; D – w dół, U – w górę, - – pauza, X – stłumienie.
   function strumHtml(strum, time) {
@@ -1216,7 +1233,7 @@ A pokój na ziemi. | C G C`;
     return st ? `<span class="stage st-${st.id}">${st.name}</span>` : '';
   }
   global.Kol = {
-    parseChord, chordName, flatNames, tokenizeChords, parseSong, renderSong, refrains, fitsAbove, applyVariant, voicings, ukeVoicings, diagramSvg, strumHtml, bestCapo,
+    parseChord, chordName, flatNames, tokenizeChords, parseSong, renderSong, refrains, fitsAbove, joinTarget, applyVariant, voicings, ukeVoicings, diagramSvg, strumHtml, bestCapo,
     allChords, hasChords, easyChord, normalize, searchIndex, searchSongs, firstLyrics, lineText, slugify, esc, AI_PROMPT, simplify, fromPlainText, ocrToText, isChordLine,
     PL_NAMES, INT_NAMES, BOOKS, booksOf, hasText, parseRefs, matchesRef, STAGES, stageOf, stageHtml,
   };

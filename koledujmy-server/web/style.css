@@ -330,3 +330,10 @@ body.web .kt { height: calc(100dvh - 57px - env(safe-area-inset-top) - env(safe-
 .addway b { font-size: 16px; }
 .addway span { font-size: 13px; color: var(--fg2); line-height: 1.35; }
 .addway:active { transform: scale(.98); }
+
+/* Dołączanie do sesji i widok gościa w aplikacji */
+.joinrow { display: flex; gap: 8px; margin-top: 8px; }
+.joinrow input { flex: 1; min-width: 0; letter-spacing: 2px; font-weight: 700; }
+.joinrow input::placeholder { letter-spacing: 0; font-weight: 400; }
+#guest { position: fixed; left: 0; right: 0; top: env(safe-area-inset-top); width: 100%; height: calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border: 0; background: var(--bg); z-index: 40; }
+#abcout .nl-t + .nl-t { margin-top: -.45em; }

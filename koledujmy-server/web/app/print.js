@@ -193,7 +193,78 @@
     return rows.join('');
   }
 
-  window.KolMelody = { forTranspose, events, letter, fluteFit, range, spaceWords, withLetters, markLetters, lettersHtml, fingerings, fingerSvg, used, drawFingers, FH, FLUTE, MAX_SHIFT };
+  // ---------- Skrót nut ----------
+  // Pieśni Drogi mają rozpisaną każdą zwrotkę, choć melodia fraz wraca z innym rytmem słów. Skrót zostawia każdą frazę melodii raz, z numerem,
+  // a w miejscu powtórzeń pisze same słowa z tym numerem. Fraza to wiersz zapisu ABC ze słowami; „ta sama melodia” = te same kolejne wysokości
+  // (powtarzane dźwięki liczone raz) i te same akordy. Zapisu pieśni nie zmienia.
+  const shorts = {};
+  /** width: ile znaków mieści wiersz odsyłaczy (telefon 52, druk więcej) */
+  function shorten(abc, width = 52) {
+    const memo = width + abc; if (shorts[memo]) return shorts[memo];
+    const none = { abc, worth: false, total: 0, kept: 0 };
+    const units = [], head = []; let pos = 0, u = null, started = false;
+    const open = t => { const x = t.replace(/"[^"]*"/g, '').replace(/\(\d/g, ''); return (x.match(/\(/g) || []).length - (x.match(/\)/g) || []).length; };
+    let slur = 0, repeat = 0;
+    for (const l of abc.split('\n')) {
+      const start = pos; pos += l.length + 1;
+      if (/^\s*[wW]:/.test(l)) { (u ? u.lines : head).push(l); if (u) u.words.push(l.replace(/^\s*w:/, '')); continue; }
+      if (/^\s*(%|[A-Za-z]:)/.test(l) || !l.trim()) { // pola i „powtórz [A]” zostają na swoim miejscu
+        if (!started) head.push(l); else { units.push({ lines: [l], fixed: true }); u = null; }
+        continue;
+      }
+      started = true;
+      const joined = u && (u.tie || slur > 0 || repeat > 0 || !u.bar);
+      if (!joined) { u = { lines: [], words: [], start, music: '' }; units.push(u); }
+      u.lines.push(l); u.music += l + '\n'; u.end = pos;
+      slur = Math.max(0, slur + open(l));
+      for (const m of l.replace(/"[^"]*"/g, '').matchAll(/::|\|:|:\|/g)) repeat = m[0] === ':|' ? 0 : 1;
+      u.tie = /-\s*[|:\]\s]*$/.test(l.replace(/"[^"]*"/g, '')); u.bar = /[|\]]\s*$/.test(l);
+    }
+    const evs = events(abc, 0), seen = {}; let n = 0, kept = 0, total = 0;
+    for (const x of units) {
+      if (x.fixed) continue;
+      const own = evs.filter(e => e.start >= x.start && e.start < x.end), notes = own.filter(e => e.note).map(e => e.note.midi);
+      x.first = own[0]; total++;
+      if (!notes.length && !x.words.join('').trim()) { x.rest = true; kept++; continue; }
+      const text = lyricText(x.words);
+      // zostaje: zmiana tonacji lub metrum w środku, znacznik „[A]”, fragment bez słów, dwie linie słów
+      if (/\[[A-Z]:|"\^\[/.test(x.music) || !text || x.lines.length !== 2 * x.words.length) { kept++; continue; }
+      const key = notes.filter((m, i) => m !== notes[i - 1]).join(' ') + '|' + own.map(e => e.chord).filter((c, i, a) => c && c !== a[i - 1]).join(' ') + (/:\||\|:|::/.test(x.music) ? '|powt' : '');
+      if (seen[key]) { x.same = seen[key]; x.text = text; } else { seen[key] = x; kept++; }
+    }
+    units.forEach(x => { if (x.same && !x.same.no) x.same.no = 0; });
+    units.forEach(x => { if (x.no === 0) x.no = ++n; });
+    const out = [...head]; let refs = [];
+    const flush = () => {
+      let line = '';
+      refs.flatMap(r => r.split(' ')).forEach(w => { if (line && (line + ' ' + w).length > width) { out.push('%%text ' + line); line = ''; } line += (line ? ' ' : '') + w; });
+      if (line) out.push('%%text ' + line);
+      refs = [];
+    };
+    for (const x of units) {
+      if (x.same) { refs.push(`(${x.same.no})\u00a0${x.text}`); continue; }
+      if (x.rest && refs.length) continue; // takty pauzy po pominiętej frazie
+      flush();
+      if (x.no) { const at = x.first.start - x.start; const m = x.lines[0]; x.lines[0] = m.slice(0, at) + `"^(${x.no})"` + m.slice(at); }
+      out.push(...x.lines);
+    }
+    flush();
+    const res = { abc: joinRests(out.join('\n')), total, kept, worth: total >= 8 && kept <= total * .75 };
+    return (shorts[memo] = n ? res : none);
+  }
+  /** Sylaby spod nut jako zwykły tekst: „Cho- ćbym miał” → „Choćbym miał”. */
+  function lyricText(words) {
+    return words.join(' ').replace(/[_*|]/g, ' ').replace(/\s+/g, ' ').replace(/(\p{L})-\s+(?=\p{L})/gu, '$1').replace(/(\p{L})-(?=\p{L})/gu, '$1').replace(/~/g, ' ').replace(/\s+([,.;:!?])/g, '$1').trim();
+  }
+  /** Dwa i więcej pustych taktów z rzędu → jedna pauza z liczbą taktów. */
+  function joinRests(abc) {
+    const f = (re, d) => { const m = re.exec(abc); return m ? m[1] / m[2] : d; };
+    const full = Math.round(f(/^M:\s*(\d+)\/(\d+)/m, 1) / f(/^L:\s*(\d+)\/(\d+)/m, 1 / 8));
+    if (/\[[ML]:/.test(abc)) return abc;
+    return abc.split('\n').map(l => (/^\s*(%|[A-Za-z]:)/.test(l) ? l : l.replace(/(^|\|\s*)z(\d+)(\s*\|\s*z\2)+(?=\s*\|)/g, (m, a, d) => (+d === full ? `${a}Z${m.split('z').length - 1}` : m)))).join('\n');
+  }
+
+  window.KolMelody = { shorten, forTranspose, events, letter, fluteFit, range, spaceWords, withLetters, markLetters, lettersHtml, fingerings, fingerSvg, used, drawFingers, FH, FLUTE, MAX_SHIFT };
 })();
 
 /* Śpiewajmy – śpiewnik do druku: układ stron (A5/A4), dopasowanie każdej pieśni do jednej strony,

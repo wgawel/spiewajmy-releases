@@ -16,6 +16,10 @@
   const opts = Object.assign({ name: '', chords: false, notation: null, fontSize: 19, follow: true, theme: 'dark' }, store.get('opts', {}));
   const saveOpts = () => store.set('opts', opts);
   let tv = params.get('tv') === '1';
+  // Widok gościa wewnątrz aplikacji: przycisk powrotu, a w aplikacji na Androida strona jest z telefonu i łączy się z podanym adresem
+  const inApp = params.get('app') === '1' && window.parent !== window;
+  const appWs = window.Android && location.hostname === 'appassets.androidplatform.net' && /^wss?:\/\//.test(params.get('ws') || '') ? params.get('ws') : '';
+  const tellApp = msg => window.parent.postMessage({ kolGuest: msg }, location.origin);
 
   let catalog = []; let byId = {};
   let state = null;
@@ -37,6 +41,7 @@
     close: 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
     tv: 'M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z',
   };
+  P.back = 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z';
   const icon = n => `<svg viewBox="0 0 24 24" fill="currentColor"><path d="${P[n]}"/></svg>`;
 
   function toast(msg) {
@@ -49,7 +54,7 @@
   // ---------- Połączenie ----------
   function wsUrl() {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${location.host}/ws?role=guest&room=${encodeURIComponent(room)}&gid=${encodeURIComponent(gid)}&name=${encodeURIComponent(opts.name || '')}`;
+    return `${appWs || `${proto}//${location.host}/ws`}?role=guest&room=${encodeURIComponent(room)}&gid=${encodeURIComponent(gid)}&name=${encodeURIComponent(opts.name || '')}`;
   }
   function connect() {
     status = 'connecting'; renderTop();
@@ -57,7 +62,7 @@
     const me = ws;
     ws.onopen = () => { status = 'on'; retry = 0; renderTop(); };
     ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } onMessage(m); };
-    ws.onclose = () => { if (ws !== me) return; ws = null; status = 'error'; renderTop(); scheduleReconnect(); };
+    ws.onclose = () => { if (ws !== me) return; ws = null; status = 'error'; renderTop(); scheduleReconnect(); if (inApp && !state && retry === 2) render(); };
   }
   function scheduleReconnect() { retry = Math.min(retry + 1, 8); setTimeout(connect, 800 * retry); }
   function send(msg) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(Object.assign({ name: opts.name || '' }, msg))); return true; } toast('Brak połączenia – spróbuj za chwilę'); return false; }
@@ -132,10 +137,10 @@
     draw('short'); if (!fits()) draw('full');
   }
   function nowHtml() {
-    if (status === 'fatal') return `<div class="wait"><b>${esc(lastErr)}</b>Sprawdź link lub kod sesji.</div>`;
+    if (status === 'fatal') return `<div class="wait"><b>${esc(lastErr)}</b>Sprawdź link lub kod sesji.${inApp ? '<div class="btns" style="justify-content:center"><button class="btn" data-leave>Wpisz inny kod</button></div>' : ''}</div>`;
     const s = liveSong();
     if (!s) {
-      return `<div class="wait"><b>${state ? 'Za chwilę zaczynamy' : 'Łączenie z sesją…'}</b>${state ? 'Prowadzący jeszcze nie wybrał pieśni. Możesz zaproponować swoją w zakładce „Pieśni”.' : ''}</div>`;
+      return `<div class="wait"><b>${state ? 'Za chwilę zaczynamy' : 'Łączenie z sesją…'}</b>${state ? 'Prowadzący jeszcze nie wybrał pieśni. Możesz zaproponować swoją w zakładce „Pieśni”.' : inApp && retry > 1 ? 'Nie udaje się połączyć. Sprawdź, czy telefon jest w tej samej sieci Wi-Fi co prowadzący.<div class="btns" style="justify-content:center"><button class="btn sec2" id="gbrowser">Otwórz w przeglądarce</button></div>' : ''}</div>`;
     }
     const mode = opts.chords ? (state.current.mode === 'hide' ? 'show' : state.current.mode || 'show') : 'hide';
     const r = Kol.renderSong(state.current.v && Kol.applyVariant ? Kol.applyVariant(s.song, 0) : s.song, { transpose: state.current.t || 0, notation: opts.notation || 'pl', chords: mode, repeatChords: state.current.rep !== false, refrains: refr });
@@ -173,7 +178,7 @@
     else if (tab === 'list') body = `<div class="search">${icon('search')}<input id="gq" type="search" placeholder="Szukaj pieśni…" value="${esc(listQuery)}"></div><ul class="list" id="glist">${listHtml(listQuery)}</ul>`;
     else body = queueHtml();
     $('#g').innerHTML = `
-      ${tv ? '' : `<div class="top" id="gtop"><h1><span class="brand">${title}</span><small id="gstatus"></small></h1>
+      ${tv ? '' : `<div class="top" id="gtop">${inApp ? `<button class="ib" data-leave aria-label="Opuść sesję">${icon('back')}</button>` : ''}<h1><span class="brand">${title}</span><small id="gstatus"></small></h1>
         <button class="ib" id="gset" aria-label="Ustawienia">${icon('settings')}</button></div>`}
       <main><div class="wrap">${body}</div></main>
       ${tv ? '<div class="tvfoot" id="tvfoot"></div>' : `<nav class="tabs">
@@ -274,6 +279,8 @@
   function bind() {
     $$('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); window.scrollTo(0, 0); keepAwake(); });
     $('#gset')?.addEventListener('click', settingsSheet);
+    $$('[data-leave]').forEach(b => b.onclick = () => tellApp('leave'));
+    $('#gbrowser')?.addEventListener('click', () => tellApp('browser'));
     const q = $('#gq');
     if (q) q.oninput = () => { listQuery = q.value; $('#glist').innerHTML = listHtml(listQuery); bindList(); };
     bindList();

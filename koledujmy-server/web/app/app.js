@@ -43,14 +43,14 @@
   const DEFAULTS = {
     theme: 'auto', notation: 'pl', chords: 'show', repeatChords: true, fontSize: 19, keepScreenOn: true, volumeKeys: true,
     books: ['koledy'], sessionBooks: null, speedLevel: 10, serverUrl: 'https://spiewajmy.gaw.ovh', hostName: 'Prowadzący', channel: 'stable', followMe: true, diagrams: true, autoSongs: true, instrument: 'guitar',
-    notesMode: false, notesZoom: 100, flute: false, fluteSystem: 'niem', noteNames: 'off', simpleChords: false, refrains: 'auto',
+    notesMode: false, notesZoom: 100, flute: false, fluteSystem: 'niem', noteNames: 'off', simpleChords: false, refrains: 'auto', notesShort: false,
   };
   const settings = Object.assign({}, DEFAULTS, store.get('settings', {}));
   if (/^https?:\/\/koledujmy\./.test(settings.serverUrl)) settings.serverUrl = DEFAULTS.serverUrl; // dawny adres
   const saveSettings = () => store.set('settings', settings);
   let favs = new Set(store.get('favs', []));
   let printList = store.get('printList', []);
-  const printOpts = Object.assign({ format: 'a5', toc: true, chords: true, notes: false, names: 'off', flute: false, fingers: 'under', newPage: false, spread: true, fill: false, title: '' }, store.get('printOpts', {}));
+  const printOpts = Object.assign({ format: 'a5', toc: true, chords: true, notes: false, names: 'off', flute: false, fingers: 'under', short: false, newPage: false, spread: true, fill: false, title: '' }, store.get('printOpts', {}));
   let userSongs = store.get('userSongs', {}); // id -> cho
   let songPrefs = store.get('songPrefs', {}); // id -> {t, s, c}
 
@@ -203,6 +203,7 @@
   }
   function back() {
     if (closeSheet()) return true;
+    if (view.name === 'guest') try { const d = $('#guest').contentDocument.querySelector('#sheet'); if (d) { d.remove(); return true; } } catch (e) { /* inny adres serwera */ }
     if (!stack.length) return false;
     stopAutoscroll();
     view = stack.pop();
@@ -216,8 +217,9 @@
   let viewTrackId = null;
   function render() {
     if (view.name !== 'song') { viewTrackId = null; clearInterval(viewTimer); }
+    if (view.name === 'guest' && $('#guest')) return; // trwająca sesja: nie wczytuj strony gościa od nowa
     if (view.name !== 'tuner' && window.KolTuner) KolTuner.stop();
-    screenOn(!!(settings.keepScreenOn && (view.name === 'song' || view.name === 'tuner' || Session.active)));
+    screenOn(!!(settings.keepScreenOn && (view.name === 'song' || view.name === 'tuner' || view.name === 'guest' || Session.active)));
     native.call('setVolumeKeys', !!(settings.volumeKeys && view.name === 'song'));
     const app = $('#app');
     const g = gate();
@@ -225,6 +227,7 @@
     if (view.name === 'list') app.innerHTML = renderList();
     else if (view.name === 'song') { fitRefrains(app); if (viewTrackId !== view.id) { viewTrackId = view.id; trackSongView(view.id); } }
     else if (view.name === 'session') app.innerHTML = renderSession();
+    else if (view.name === 'guest') app.innerHTML = `<iframe id="guest" title="Wspólne śpiewanie" allow="fullscreen; screen-wake-lock" src="${esc(view.src)}"></iframe>`;
     else if (view.name === 'add') app.innerHTML = renderAdd();
     else if (view.name === 'settings') app.innerHTML = renderSettings();
     else if (view.name === 'print') app.innerHTML = renderPrint();
@@ -443,14 +446,16 @@
     if (!el.isConnected) return;
     const names = settings.noteNames, t = settings.flute ? fluteShift(s) : prefs(s.id).t || 0;
     updateNotesBar(s);
+    const sh = $('#nshort'), worth = KolMelody.shorten(plainAbc(s)).worth; // przełącznik tylko tam, gdzie skrót coś daje
+    if (sh) { sh.classList.toggle('hidden', !worth); $('#shortinfo').classList.toggle('hidden', !worth || !settings.notesShort); }
     if (names === 'only') {
-      el.innerHTML = `<div class="nl" style="font-size:${(20 * settings.notesZoom / 100).toFixed(1)}px">${KolMelody.lettersHtml(KolMelody.forTranspose(plainAbc(s), t), t, { notation: settings.notation, chords: true, chord: chordNamer(s, t) })}</div>`;
+      el.innerHTML = `<div class="nl" style="font-size:${(20 * settings.notesZoom / 100).toFixed(1)}px">${KolMelody.lettersHtml(KolMelody.forTranspose(shownAbc(s, settings.notesShort), t), t, { notation: settings.notation, chords: true, chord: chordNamer(s, t) })}</div>`;
       bindFingers(el);
       return;
     }
     const zoom = 0.8 * settings.notesZoom / 100;
     const w = Math.max(240, el.clientWidth || window.innerWidth);
-    let abc = KolMelody.forTranspose(plainAbc(s), t);
+    let abc = KolMelody.forTranspose(shownAbc(s, settings.notesShort), t);
     if (names === 'under') abc = KolMelody.withLetters(abc, t, settings.notation);
     abc = KolMelody.spaceWords(abc);
     const fg = getComputedStyle(document.body).color;
@@ -460,13 +465,14 @@
       wrap: { minSpacing: 1.6, maxSpacing: 2.6, preferredMeasuresPerLine: 4 },
       visualTranspose: t, foregroundColor: fg, selectionColor: fg,
       clickListener: settings.flute ? x => { const e = KolMelody.events(abc, t).find(n => n.note && n.start === x.startChar); if (e) showFingering(e.note.midi, KolMelody.letter(e.note, settings.notation)); } : undefined, add_classes: true,
-      format: { gchordfont: 'sans-serif 13 bold', vocalfont: 'sans-serif 13', annotationfont: 'sans-serif 12', titlefont: 'sans-serif 18 bold', subtitlefont: 'sans-serif 13', composerfont: 'sans-serif 11 italic' },
+      format: { gchordfont: 'sans-serif 13 bold', vocalfont: 'sans-serif 13', annotationfont: 'sans-serif 12', textfont: 'sans-serif 12', titlefont: 'sans-serif 18 bold', subtitlefont: 'sans-serif 13', composerfont: 'sans-serif 11 italic' },
     });
     nameAbcChords(el, s, t);
     if (names === 'under') KolMelody.markLetters(el, 'var(--letter)');
     bindFingers(el);
   }
   const plainAbc = s => songFor(s).abc.split('\n').filter(l => !/^\s*[TQ]:/.test(l)).join('\n'); // tytuł i tempo są zbędne w aplikacji
+  const shownAbc = (s, short, width) => { const a = plainAbc(s), x = short && KolMelody.shorten(a, width); return x && x.worth ? x.abc : a; };
   // Flet prosty: przesunięcie dobrane do skali i łatwych chwytów fletu albo ustawione ręcznie przy pieśni (wymaga wczytanego abcjs)
   function fluteShift(s) { const f = prefs(s.id).f; return f === null || f === undefined ? KolMelody.fluteFit(plainAbc(s)).shift : f; }
   const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
@@ -500,12 +506,13 @@
   function bindFingers(el) { el.onclick = settings.flute ? e => { const c = e.target.closest('[data-midi]'); if (c) showFingering(+c.dataset.midi, c.dataset.name); } : null; }
   function notesHelp() {
     const low = settings.notation === 'int' ? 'C' : 'c';
-    sheet(`<h2>Flet i litery</h2>
+    sheet(`<h2>Flet, litery i skrót</h2>
       <p><b>Flet prosty</b>: melodia jest przestawiana do tonacji, w której mieści się w skali fletu sopranowego (szkolnego) i ma najłatwiejsze chwyty. Przyciskami − i + zmienisz ją o pół tonu. Flet brzmi oktawę wyżej, niż jest zapisane.</p>
       <p><b>Chwyty</b>: przycisk z fletem na dole pokazuje chwyty wszystkich dźwięków pieśni, a dotknięcie nuty albo litery jej chwyt. W tym pasku wybierzesz też system fletu: niemiecki (renesansowy) albo barokowy.</p>
       <p>Akordy nad nutami pasują do fletu; gitara gra je bez kapodastra. Tekst z akordami i goście zostają w swojej tonacji.</p>
       <p><b>Litery</b>: ${low} to najniższy dźwięk fletu, <b>${low}'</b> ten sam dźwięk oktawę wyżej${settings.notation === 'int' ? '' : '; h i b to dwa różne dźwięki, fis to f podwyższone'}. Przecinek (np. ${settings.notation === 'int' ? 'A' : 'a'},) oznacza dźwięk niższy niż najniższy na flecie.</p>
-      <p><b>–</b> trzymaj dźwięk dłużej (w samych literach: o jedną miarę), <b>·</b> pauza. Litery nie pokazują dokładnego rytmu: krótkie nuty wyglądają jak ćwierćnuty.</p>`);
+      <p><b>–</b> trzymaj dźwięk dłużej (w samych literach: o jedną miarę), <b>·</b> pauza. Litery nie pokazują dokładnego rytmu: krótkie nuty wyglądają jak ćwierćnuty.</p>
+      <p><b>Skrót</b> (tylko w długich śpiewach): nuty każdej frazy są raz, z numerem, a tam, gdzie ta sama melodia wraca z innymi słowami, są same słowa z tym numerem. Rytm dopasuj do sylab. Pełny zapis wraca po wyłączeniu.</p>`);
   }
   // Akordy nad nutami w polskim zapisie (a, H, B…), jak w tekście (ekran i druk)
   function chordNamer(s, t) {
@@ -528,7 +535,8 @@
       const two = hasVariant(s) && s.song.variants[0].abc ? `<div class="wrap nvar">${variantSwitch(s)}</div>` : ''; // dwie melodie: przełącznik jak przy tekście
       const nn = (v, n) => `<button data-names="${v}" class="${settings.noteNames === v ? 'on' : ''}" aria-pressed="${settings.noteNames === v}">${n}</button>`;
       const bar = `<div class="wrap nbar"><div class="varsw" role="group" aria-label="Zapis nut">${nn('off', 'Nuty')}${nn('under', 'Nuty i litery')}${nn('only', 'Litery')}</div>
-        <button class="chip${settings.flute ? ' on' : ''}" id="flute" aria-pressed="${settings.flute}">Flet prosty</button><button class="chip" id="noteshelp" aria-label="Flet i litery – wyjaśnienie">?</button>
+        <button class="chip${settings.flute ? ' on' : ''}" id="flute" aria-pressed="${settings.flute}">Flet prosty</button><button class="chip hidden${settings.notesShort ? ' on' : ''}" id="nshort" aria-pressed="${settings.notesShort}">Skrót</button><button class="chip" id="noteshelp" aria-label="Flet, litery i skrót – wyjaśnienie">?</button>
+        <div class="d hidden" id="shortinfo">Każda fraza melodii jest raz. (1), (2)… przed słowami: śpiewaj jak nuty z tym numerem.</div>
         ${settings.flute ? '<div class="d" id="fluteinfo"></div>' : ''}</div>`;
       return `<div class="notes abc" id="notes">${bar}${two}<div id="abcout" class="abcout" role="img" aria-label="Nuty: ${esc(s.song.title)}"><div class="nload">Wczytuję nuty…</div></div>
         <div class="wrap"><div class="song no-chords abctext">${txt}</div></div>${swap}</div>`;
@@ -911,6 +919,24 @@
     },
   };
 
+  // ---------- Dołączanie do cudzej sesji (kod, link albo kod QR) ----------
+  function joinSession(text) {
+    const t = Kol.joinTarget(text, serverBase());
+    if (!t) { toast('To nie jest kod ani link sesji Śpiewajmy'); return; }
+    if (t.room !== 'lan') store.set('lastJoin', t.room);
+    record('feat', 'dolaczenie');
+    // Android: strona gościa z aplikacji (bez pobierania cudzej strony); przeglądarka: strona naszego serwera
+    if (native.has) go('guest', { page: t.page, src: `index.html?app=1&r=${t.room}&ws=${encodeURIComponent(t.ws)}` });
+    else if (t.room === 'lan') openUrl(t.page); // strona https nie może wczytać adresu z sieci domowej
+    else go('guest', { page: t.page, src: t.page + '&app=1' });
+  }
+  nativeHandlers.qr = r => { if (r && r.text) joinSession(r.text); else if (r && r.error) toast(r.error); };
+  window.addEventListener('message', e => {
+    const f = $('#guest'); if (!f || e.source !== f.contentWindow || !e.data) return;
+    if (e.data.kolGuest === 'leave') { closeSheet(); back(); }
+    else if (e.data.kolGuest === 'browser') openUrl(view.page);
+  });
+
   function qrSvg(text, cell) {
     try {
       const qr = qrcode(0, 'M'); qr.addData(text); qr.make();
@@ -922,7 +948,11 @@
     const S = Session;
     let body = '';
     if (!S.active) {
-      body = `${native.has ? `<div class="card"><h2>W tej samej sieci Wi-Fi</h2>
+      body = `<div class="card"><h2>Dołącz do sesji</h2>
+        <p>Wpisz kod z ekranu prowadzącego${native.has ? ' albo zeskanuj jego kod QR. W sieci Wi-Fi zamiast kodu jest adres, np. 192.168.1.5:8080' : ''}.</p>
+        <form class="joinrow" id="s-join"><input type="text" id="s-code" placeholder="Kod sesji" value="${esc(store.get('lastJoin', ''))}" maxlength="60" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Kod sesji"><button class="btn" type="submit">Dołącz</button></form>
+        ${native.has ? `<div class="btns"><button class="btn sec2" id="s-scan">${icon('camera', 'width="18" height="18"')} Skanuj kod QR</button></div>` : ''}</div>
+        ${native.has ? `<div class="card"><h2>W tej samej sieci Wi-Fi</h2>
         <p>Telefon staje się serwerem. Goście skanują kod QR i widzą tekst w przeglądarce – bez instalowania i bez internetu. Działa też, gdy włączysz na tym telefonie hotspot.</p>
         <div class="btns"><button class="btn" id="s-lan">Rozpocznij w Wi-Fi</button></div></div>` : ''}
         <div class="card"><h2>Sesja globalna (przez internet)</h2>
@@ -948,7 +978,7 @@
           <div class="btns"><button class="btn" data-sing="${esc(q[0].id)}">Następna: ${esc(byId[q[0].id] ? byId[q[0].id].song.title : '')}</button></div>` : '<p>Brak propozycji. Goście mogą je zgłaszać ze swoich telefonów.</p>'}</div>
         <div class="btns" style="margin:12px 0"><button class="btn sec2" id="s-stop">Zakończ sesję</button></div>`;
     }
-    return `<div class="top"><button class="ib" data-back aria-label="Wstecz">${icon('back')}</button><h1>Wspólne śpiewanie<small>${Session.active ? (Session.mode === 'lan' ? 'Sieć lokalna' : 'Sesja globalna') : 'Wybierz rodzaj sesji'}</small></h1></div>
+    return `<div class="top"><button class="ib" data-back aria-label="Wstecz">${icon('back')}</button><h1>Wspólne śpiewanie<small>${Session.active ? (Session.mode === 'lan' ? 'Sieć lokalna' : 'Sesja globalna') : 'Dołącz albo rozpocznij'}</small></h1></div>
       <main><div class="wrap">${body}</div></main>`;
   }
 
@@ -1397,6 +1427,7 @@
     const fluteStep = d => { if (!window.ABCJS) return; const s = byId[id], m = KolMelody.MAX_SHIFT; setPref(id, 'f', Math.max(-m, Math.min(m, fluteShift(s) + d))); renderAbc(s); };
     $$('[data-names]').forEach(b => b.onclick = () => { settings.noteNames = b.dataset.names; saveSettings(); if (settings.noteNames !== 'off') record('feat', 'litery'); keepScroll(render); });
     $('#flute')?.addEventListener('click', () => { settings.flute = !settings.flute; saveSettings(); if (settings.flute) record('feat', 'flet'); keepScroll(render); });
+    $('#nshort')?.addEventListener('click', () => { settings.notesShort = !settings.notesShort; saveSettings(); if (settings.notesShort) record('feat', 'skrot'); keepScroll(render); });
     $('#noteshelp')?.addEventListener('click', notesHelp);
     $$('[data-tr]').forEach(b => b.onclick = () => fluteOn() ? fluteStep(parseInt(b.dataset.tr, 10)) : setTranspose(((prefs(id).t + parseInt(b.dataset.tr, 10)) + 18) % 12 - 6));
     $('#tonotes')?.addEventListener('click', e => { const t = parseInt(e.currentTarget.dataset.t, 10); setTranspose(t); toast(t ? 'Akordy w tonacji nut' : 'Akordy w tonacji śpiewnika'); });
@@ -1441,6 +1472,8 @@
     $$('[data-sp]').forEach(b => b.onclick = () => changeSpeed(parseInt(b.dataset.sp, 10)));
   }
   function bindSession() {
+    $('#s-join')?.addEventListener('submit', e => { e.preventDefault(); $('#s-code').blur(); joinSession($('#s-code').value); });
+    $('#s-scan')?.addEventListener('click', () => native.call('scanQr'));
     $('#s-lan')?.addEventListener('click', () => Session.start('lan'));
     $('#s-global')?.addEventListener('click', () => Session.start('global'));
     $('#s-new')?.addEventListener('click', () => Session.newRoom());
@@ -1607,6 +1640,7 @@
         <div class="setrow"><div>Akordy<div class="d">w stroju i wersji ustawionej przy pieśni</div></div>${psw('chords')}</div>
         <div class="setrow"><div>Nuty<div class="d">nad tekstem, w pieśniach, które je mają${printList.length ? ` (${printList.filter(id => hasNotes(byId[id])).length} z ${printList.length})` : ''}; wielkość jak w śpiewniku, a na A4 większe niż na A5</div></div>${psw('notes')}</div>
         ${o.notes ? `<div class="setrow"><div>Zapis nut<div class="d">litery: c, d, e…</div></div>${pseg('names', [['off', 'Nuty'], ['under', 'Nuty i litery'], ['only', 'Litery']])}</div>
+        <div class="setrow"><div>Skrócone nuty<div class="d">w długich śpiewach każda fraza melodii jest raz, a (1), (2)… przy słowach odsyła do niej; dużo mniej stron</div></div>${psw('short')}</div>
         <div class="setrow"><div>Na flet prosty<div class="d">łatwa tonacja i skala fletu sopranowego; akordy w tekście też w tej tonacji</div></div>${psw('flute')}</div>${o.flute ? `<div class="setrow"><div>Chwyty fletu<div class="d">rysunki</div></div>${pseg('fingers', [['off', 'Bez'], ['set', 'Zestaw'], ['under', 'Pod nutami']])}</div>
         <div class="setrow"><div>System fletu<div class="d">różnią się chwytami f, fis i gis</div></div><div class="seg-ctl">${Object.entries(fluteSystems).map(([v, n]) => `<button data-fsys="${v}" class="${settings.fluteSystem === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>` : ''}` : ''}
         <div class="setrow"><div>Każda pieśń od nowej strony<div class="d">wyłączone: krótkie pieśni dzielą stronę</div></div>${psw('newPage')}</div>
@@ -1657,7 +1691,7 @@
   // Nuty do druku: zapis ABC albo skany wczytane do dokumentu (drukowany dokument nie ma dostępu do serwera)
   async function printNotes(s) {
     const song = songFor(s);
-    if (song.abc) { await loadAbcjs(); const t = printShift(s); return { abc: plainAbc(s), transpose: t, notation: settings.notation, names: printOpts.names === 'off' ? '' : printOpts.names, fingers: printOpts.flute && printOpts.fingers !== 'off' ? printOpts.fingers : '', system: settings.fluteSystem, chord: chordNamer(s, t), rename: root => nameAbcChords(root, s, t) }; }
+    if (song.abc) { await loadAbcjs(); const t = printShift(s); return { abc: shownAbc(s, printOpts.short, 78), short: printOpts.short && KolMelody.shorten(plainAbc(s)).worth, transpose: t, notation: settings.notation, names: printOpts.names === 'off' ? '' : printOpts.names, fingers: printOpts.flute && printOpts.fingers !== 'off' ? printOpts.fingers : '', system: settings.fluteSystem, chord: chordNamer(s, t), rename: root => nameAbcChords(root, s, t) }; }
     const scans = [];
     for (let i = 1; i <= s.notes.n; i++) {
       const url = await noteObjectUrl(noteUrl(s, i));
@@ -1692,6 +1726,7 @@
         const meta = [];
         if (flute) meta.push(`flet prosty${nt.transpose ? `, tonacja ${signed(nt.transpose)}` : ''}${o.chords && s.song.capo ? ', gitara bez kapodastra' : ''}`);
         else if (nt && nt.scans && (o.flute || o.names !== 'off')) meta.push('tylko skan nut: bez liter i dopasowania do fletu');
+        if (nt && nt.short) meta.push('nuty skrócone: (1), (2)… to melodia spod tego numeru');
         if (!flute && o.chords && s.song.capo) meta.push(`Kapodaster: ${s.song.capo}. próg`);
         if (!flute && o.chords && p.t) meta.push(`transpozycja ${p.t > 0 ? '+' : ''}${p.t}`);
         if (o.chords && nt && nt.scans && (((notesShift(s) || 0) - p.t) % 12)) meta.push('nuty w innej tonacji niż akordy');
