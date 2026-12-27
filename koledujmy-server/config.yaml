@@ -1,5 +1,5 @@
 name: "Śpiewajmy – serwer sesji"
-version: "1.0.87"
+version: "1.0.90-test"
 slug: koledujmy
 description: "Serwer sesji globalnej aplikacji Śpiewajmy – śpiewniki i wspólne śpiewanie przez internet"
 url: "https://github.com/wgawel/spiewajmy-releases"

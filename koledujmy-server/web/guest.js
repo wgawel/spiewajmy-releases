@@ -133,13 +133,13 @@
     const capo = opts.chords && mode === 'easy' && r.capo ? `<span class="capo">Kapodaster: ${r.capo}. próg</span>` : (opts.chords && s.song.capo && mode !== 'easy' ? `<span class="capo">Kapodaster: ${s.song.capo}. próg</span>` : '');
     return `<div class="song${mode === 'hide' ? ' no-chords' : ''}${tv ? ' tvcols' : ''}" id="songtext">
       <h2 style="font-family:'Noto Serif',Georgia,serif;margin:10px 0 2px;font-size:1.25em">${esc(s.song.title)}</h2>
-      <div class="meta">${esc(s.song.subtitle || '')} ${capo}</div>${r.html}</div>`;
+      <div class="meta">${Kol.stageHtml(s.song)} ${esc(s.song.subtitle || '')} ${capo}</div>${r.html}</div>`;
   }
 
   function listHtml(q) {
     const list = Kol.searchSongs(catalog, q);
     const queued = new Set((state && state.queue || []).map(x => x.id));
-    return list.map(s => `<li class="item"><div class="main" data-prev="${esc(s.id)}"><div class="t">${esc(s.song.title)}</div><div class="s">${esc(s.song.subtitle || Kol.firstLyrics(s.song, 1))}</div></div>
+    return list.map(s => `<li class="item"><div class="main" data-prev="${esc(s.id)}"><div class="t">${Kol.stageOf(s.song) ? `<span class="stdot st-${Kol.stageOf(s.song).id}" title="${Kol.stageOf(s.song).name}"></span>` : ''}${esc(s.song.title)}</div><div class="s">${esc(s.song.subtitle || Kol.firstLyrics(s.song, 1))}</div></div>
       ${queued.has(s.id) ? '<span class="tag">w kolejce</span>' : ''}</li>`).join('') || '<div class="empty">Nic nie znaleziono.</div>';
   }
 

@@ -52,6 +52,11 @@ summary { cursor: pointer; padding: 8px 0; color: var(--fg2); }
 .books button.on { background: var(--card); color: var(--acc); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
 .refbar { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 4px 2px 8px; }
 .nr { display: inline-block; min-width: 1.9em; margin-right: 6px; color: var(--fg2); font-weight: 500; font-variant-numeric: tabular-nums; }
+/* Etapy Drogi: kolory kartek ze śpiewnika, te same w jasnym i ciemnym motywie */
+.st-pre { --st: #fff; } .st-kat { --st: #b9d6f7; } .st-wyb { --st: #bfe5b0; } .st-lit { --st: #f8e27d; }
+.nr.st { background: var(--st); color: #1c1c1c; border: 1px solid #8a8376; border-radius: 6px; text-align: center; min-height: 1.3em; vertical-align: text-bottom; }
+.stdot { display: inline-block; width: .8em; height: .8em; margin-right: 6px; border-radius: 50%; background: var(--st); border: 1px solid #8a8376; }
+.stage { display: inline-block; margin: 0 8px 4px 0; padding: 1px 10px; border-radius: 10px; background: var(--st); color: #1c1c1c; border: 1px solid #8a8376; font-size: 12px; font-weight: 600; }
 .others { list-style: none; padding: 20px 4px 6px; font-size: 14px; font-weight: 700; color: var(--fg2); border-bottom: 1px solid var(--line); }
 .inp.code { font-size: 20px; letter-spacing: .08em; text-transform: uppercase; }
 .empty p { margin: 0 0 12px; }

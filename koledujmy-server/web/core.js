@@ -188,16 +188,25 @@
     for (const rawLine of lines) {
       const line = rawLine.replace(/\s+$/, '');
       if (variant !== null) {
-        if (/^\s*\{\s*(end_of_variant|eovar)\s*\}\s*$/i.test(line)) { if (variant.lines.length) song.variants.push(variant); variant = null; }
+        if (/^\s*\{\s*(end_of_variant|eovar)\s*\}\s*$/i.test(line)) { if (variant.full) { // osobny tekst: czytany jak pełna pieśń
+          const other = parseSong(`{notation: ${song.notation}}\n` + variant.raw.join('\n'));
+          variant.sections = other.sections; variant.capo = other.capo;
+        }
+          delete variant.raw; if (variant.lines.length) song.variants.push(variant); variant = null; }
+        else if (/^\s*\{\s*full_text\s*\}\s*$/i.test(line)) variant.full = true;
         else if (/^\s*\{/.test(line)) { // druga melodia może mieć własne metrum i bicie
+          variant.raw.push(line);
           const vd = /^\s*\{\s*([a-zA-Z_]+)\s*:\s*(.*?)\s*\}\s*$/.exec(line), k = vd ? vd[1].toLowerCase() : '';
           if (k === 'time' || k === 'metrum') variant.time = vd[2];
           else if (k === 'strum' || k === 'strumming' || k === 'bicie') Object.assign(variant, parseStrum(vd[2]));
-        } else if (line.trim() && !/^\s*#/.test(line)) variant.lines.push(parseLine(line, song.notation));
+        } else {
+          variant.raw.push(line);
+          if (line.trim() && !/^\s*#/.test(line)) variant.lines.push(parseLine(line, song.notation));
+        }
         continue;
       }
       const vm = /^\s*\{\s*(?:start_of_variant|sovar)\s*(?::\s*(.*?))?\s*\}\s*$/i.exec(line);
-      if (vm) { variant = { name: vm[1] || 'Prostsze akordy', lines: [] }; continue; }
+      if (vm) { variant = { name: vm[1] || 'Prostsze akordy', lines: [], raw: [] }; continue; }
       if (abc !== null) {
         if (/^\s*\{\s*(end_of_abc|eoa)\s*\}\s*$/i.test(line)) { if (abcName) named.push({ name: abcName, abc: abc.join('\n') }); else song.abc = (song.abc ? song.abc + '\n\n' : '') + abc.join('\n'); abc = null; }
         else abc.push(rawLine);
@@ -439,6 +448,8 @@
   function applyVariant(song, idx) {
     const v = song.variants && song.variants[idx];
     if (!v) return song;
+    // {full_text}: inne wydanie pieśni, z własnym tekstem (nuty zostają z wersji podstawowej, jeśli nie ma własnych)
+    if (v.full) return { ...song, sections: v.sections, abc: v.abc || song.abc, capo: v.capo };
     const keys = v.lines.map(lineKey);
     const lineHas = l => !l.comment && (l.trail || l.parts.some(p => p.chord || p.chords));
     const sig = l => JSON.stringify(allChords({ sections: [{ lines: [l] }] }).map(c => chordName(c, 'int', 0)));
@@ -1052,9 +1063,22 @@ Ref. Chwała na wysokości, | C
 Chwała na wysokości, | d G
 A pokój na ziemi. | C G C`;
 
+  // Etapy Drogi i kolory kartek jak w śpiewniku „Zmartwychwstał Pan” (2025, „Uwagi dla kantorów”)
+  const STAGES = [
+    { id: 'pre', name: 'Prekatechumenat', color: 'biały' },
+    { id: 'kat', name: 'Katechumenat', color: 'niebieski' },
+    { id: 'wyb', name: 'Wybranie', color: 'zielony' },
+    { id: 'lit', name: 'Pieśni liturgiczne', color: 'żółty' },
+  ];
+  // tylko pieśni ze śpiewnika Drogi; kategorie innych śpiewników nie są etapami
+  const stageOf = song => (booksOf(song).includes('neo') && STAGES.find(x => x.name === song.category)) || null;
+  function stageHtml(song) {
+    const st = stageOf(song);
+    return st ? `<span class="stage st-${st.id}">${st.name}</span>` : '';
+  }
   global.Kol = {
     parseChord, chordName, flatNames, tokenizeChords, parseSong, renderSong, applyVariant, voicings, ukeVoicings, diagramSvg, strumHtml, bestCapo,
     allChords, hasChords, easyChord, normalize, searchIndex, searchSongs, firstLyrics, lineText, slugify, esc, AI_PROMPT, simplify, fromPlainText, ocrToText, isChordLine,
-    PL_NAMES, INT_NAMES, BOOKS, booksOf, hasText, parseRefs, matchesRef,
+    PL_NAMES, INT_NAMES, BOOKS, booksOf, hasText, parseRefs, matchesRef, STAGES, stageOf, stageHtml,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

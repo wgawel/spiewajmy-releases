@@ -279,6 +279,10 @@
     if (!list.some(f => f[0] === listFilter)) listFilter = 'all';
     return list;
   }
+  function stageDot(k) {
+    const st = Kol.STAGES.find(x => 'cat:' + x.name === k);
+    return st ? `<span class="stdot st-${st.id}"></span>` : '';
+  }
   // Sam numer w śpiewniku Drogi otwiera listę od pieśni o tym numerze
   function byNumber(list, q) {
     const n = book === 'neo' && /^\s*\d{1,3}\s*$/.test(q) ? parseInt(q, 10) : 0;
@@ -297,6 +301,13 @@
     if (!listQuery.trim() || listRef) return [];
     return Kol.searchSongs(songs.filter(s => !s.books.includes(book)), listQuery).slice(0, OTHER_MAX);
   }
+  // numer na tle w kolorze etapu; pieśń bez numeru dostaje sam kolorowy znacznik
+  function numberHtml(s, other) {
+    if (book !== 'neo' && !other) return '';
+    const st = Kol.stageOf(s.song);
+    if (!st) return s.song.number ? `<span class="nr">${s.song.number}</span>` : '';
+    return `<span class="nr st st-${st.id}" title="${st.name}" aria-label="${st.name}">${s.song.number || ''}</span>`;
+  }
   function itemHtml(s, other) {
     const tags = other ? [bookInfo(s.books[0]).name] : [];
     if (s.modified) tags.push('zmieniona');
@@ -304,7 +315,7 @@
     if (s.notes || s.song.abc) tags.push('nuty');
     let sub = [s.song.subtitle, SOURCE_NAMES[s.src]].filter(Boolean).join(' · ');
     if (listFilter === 'recent') { const r = recent.find(x => x.id === s.id); if (r) sub = whenText(r.at) + (sub ? ' · ' + sub : ''); }
-    return `<li class="item" data-id="${esc(s.id)}"><div class="main" data-open="${esc(s.id)}"><div class="t">${s.song.number && (book === 'neo' || other) ? `<span class="nr">${s.song.number}</span>` : ''}${esc(s.song.title)}</div>
+    return `<li class="item" data-id="${esc(s.id)}"><div class="main" data-open="${esc(s.id)}"><div class="t">${numberHtml(s, other)}${esc(s.song.title)}</div>
       <div class="s">${tags.map(t => `<span class="tag">${t}</span>`).join('')}${esc(sub)}</div></div>
       <button class="ib star${favs.has(s.id) ? ' on' : ''}" data-fav="${esc(s.id)}" aria-label="Ulubione">${icon('star', favs.has(s.id) ? '' : 'fill="none" stroke="currentColor" stroke-width="1.6"')}</button></li>`;
   }
@@ -328,7 +339,7 @@
       ${bookTabs()}
       <div class="search">${icon('search', 'width="20" height="20" style="opacity:.6"')}<input id="q" type="search" placeholder="${book === 'neo' ? 'Szukaj tytułu, słów lub numeru…' : 'Szukaj tytułu lub słów…'}" value="${esc(listQuery)}" autocomplete="off"></div>
       ${listRef ? `<div class="refbar"><div>Śpiewy do: <b>${esc(listRef)}</b></div><button class="btn sm sec2" id="ref-off">Pokaż wszystkie</button></div>` : ''}
-      <div class="chips${listRef ? ' hidden' : ''}">${chips.map(([k, n]) => `<button class="chip${listFilter === k ? ' on' : ''}" data-filter="${k}">${n}</button>`).join('')}</div>
+      <div class="chips${listRef ? ' hidden' : ''}">${chips.map(([k, n]) => `<button class="chip${listFilter === k ? ' on' : ''}" data-filter="${k}">${stageDot(k)}${n}</button>`).join('')}</div>
       <div class="count">${listCount(list)}</div>
       <ul class="list" id="list">${listBody(list)}</ul>
       </div></main>`;
@@ -399,8 +410,8 @@
   function songFor(s) { return variantOn(s) ? Kol.applyVariant(s.song, 0) : s.song; }
   function variantSwitch(s) {
     if (!hasVariant(s)) return '';
-    const on = variantOn(s), simple = simpleVariant(s), base = simple ? 'Pełne akordy' : s.song.abcName || 'Wersja podstawowa';
-    return `<div class="varsw" role="group" aria-label="${simple ? 'Wersja akordów' : 'Melodia'}"><button class="${on ? '' : 'on'}" data-var="0">${esc(base)}</button><button class="${on ? 'on' : ''}" data-var="1">${esc(s.song.variants[0].name)}</button></div>`;
+    const on = variantOn(s), simple = simpleVariant(s), base = simple ? 'Pełne akordy' : s.song.variants[0].full ? 'Śpiewnik 2025' : s.song.abcName || 'Wersja podstawowa';
+    return `<div class="varsw" role="group" aria-label="${simple ? 'Wersja akordów' : s.song.variants[0].full ? 'Wydanie śpiewnika' : 'Melodia'}"><button class="${on ? '' : 'on'}" data-var="0">${esc(base)}</button><button class="${on ? 'on' : ''}" data-var="1">${esc(s.song.variants[0].name)}</button></div>`;
   }
   /** O ile półtonów przestawić akordy, żeby pasowały do nut (null = nie trzeba). */
   // Pieśń z zapisem ABC może mieć też skan oryginału (do porównania); zapis ABC jest już w tonacji akordów.
@@ -620,7 +631,7 @@
       <button class="ib star${favs.has(s.id) ? ' on' : ''}" data-fav="${esc(s.id)}" aria-label="Ulubione">${icon('star', favs.has(s.id) ? '' : 'fill="none" stroke="currentColor" stroke-width="1.6"')}</button>
       <button class="ib" id="songmenu" aria-label="Więcej">${icon('more')}</button></div>
       <main>${nm ? notesHtml(s) : `<div class="wrap"><div class="song${mode === 'hide' ? ' no-chords' : ''}" id="songtext">
-      ${capoInfo.length || s.song.source ? `<div class="meta">${capoInfo.join('')}${s.song.source ? '<div>' + esc(s.song.source) + '</div>' : ''}</div>` : ''}${varBox}${strumBox}
+      ${capoInfo.length || s.song.source || Kol.stageOf(s.song) ? `<div class="meta">${Kol.stageHtml(s.song)}${capoInfo.join('')}${s.song.source ? '<div>' + esc(s.song.source) + '</div>' : ''}</div>` : ''}${varBox}${strumBox}
       ${r.html}</div></div>`}</main>
       <div class="tools">${nm ? (settings.flute && abcOn(s) && panel === 'chords' ? '<div class="panel chordbar" id="flutebar"></div>' : '') : chordsPanel}${speedPanel}<div class="row${nm ? '' : ' txt'}">
         ${nm && !abcOn(s) ? '' : `<div class="grp"><button class="ib" data-tr="-1" aria-label="Obniż">${icon('minus')}</button><span class="v" id="trv">${nm && settings.flute ? '' : r.hasChords || nm ? (p.t > 0 ? '+' + p.t : p.t) : '—'}</span><button class="ib" data-tr="1" aria-label="Podwyższ">${icon('plus')}</button></div>
