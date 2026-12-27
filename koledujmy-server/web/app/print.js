@@ -377,8 +377,8 @@
     return before;
   }
   function contHead(it) { return `<div class="kp-meta">${esc(it.title)} (cd.)</div>`; }
-  function blockHtml(it, lay, secs) {
-    const s = secs || it.secs;
+  function blockHtml(it, lay) {
+    const s = lay.secs || it.secs;
     const body = lay.cols === 2
       ? `<div class="kp-cols"><div>${s.slice(0, lay.split).join('')}</div><div>${s.slice(lay.split).join('')}</div></div>`
       : s.join('');
@@ -386,10 +386,10 @@
   }
 
   // Wysokości (px) przy danym rozmiarze: cała pieśń w 1 łamie, nagłówek, sekcje w łamie połówkowym
-  function measure(it, size, widthPx, colPx) {
+  function measure(it, size, widthPx, colPx, secs) {
     const m = measurer();
     m.style.width = widthPx + 'px';
-    m.innerHTML = `<div class="kp-song" style="font-size:${size}pt">${songHead(it)}<div class="b">${it.secs.join('')}</div></div>`;
+    m.innerHTML = `<div class="kp-song" style="font-size:${size}pt">${songHead(it)}<div class="b">${(secs || it.secs).join('')}</div></div>`;
     const blk = m.firstElementChild, b = blk.querySelector('.b');
     const total = blk.getBoundingClientRect().height;
     const head = b.getBoundingClientRect().top - blk.getBoundingClientRect().top;
@@ -403,33 +403,45 @@
     return { total, head, secs1, secs2, gap: gaps, wraps1, wraps2: wraps(b) };
   }
 
-  // Skład pieśni na wielu stronach: sekcje (a w razie potrzeby wiersze) płyną przez łamy i strony
-  function flow(it, size, cols, W, colW, H) {
+  // Skład pieśni na wielu stronach: sekcje (a w razie potrzeby wiersze) płyną przez łamy i strony.
+  // short: powtórzony refren jest skrócony do początku, ale tylko gdy na tej samej stronie jest już cały; na nowej stronie zawsze cały.
+  function flow(it, size, cols, W, colW, H, short) {
     const m = measurer();
     const cw = cols === 2 ? colW : W;
     m.style.width = W + 'px';
-    m.innerHTML = `<div class="kp-song" style="font-size:${size}pt">${songHead(it)}<div class="b" style="width:${cw}px">${it.secs.join('')}</div></div>`;
+    m.innerHTML = `<div class="kp-song" style="font-size:${size}pt">${songHead(it)}<div class="b" style="width:${cw}px">${it.secs.join('')}${short ? it.brief.join('') : ''}</div></div>`;
     const blk = m.firstElementChild, b = blk.querySelector('.b');
     const head = b.getBoundingClientRect().top - blk.getBoundingClientRect().top;
     const cm = document.createElement('div'); cm.className = 'kp-meta'; cm.textContent = 'X (cd.)'; blk.insertBefore(cm, b);
     const contH = cm.getBoundingClientRect().height + (parseFloat(getComputedStyle(cm).marginBottom) || 0); cm.remove();
     const secEls = Array.from(b.children);
     const gap = secEls.length > 1 ? parseFloat(getComputedStyle(secEls[0]).marginBottom) || 0 : 0;
-    const secs = secEls.map(e => ({ el: e, h: e.getBoundingClientRect().height, kids: Array.from(e.children).map(k => ({ el: k, h: k.getBoundingClientRect().height })) }));
+    const all = secEls.map(e => ({ el: e, h: e.getBoundingClientRect().height, kids: Array.from(e.children).map(k => ({ el: k, h: k.getBoundingClientRect().height })) }));
+    const secs = all.slice(0, it.secs.length), brief = all.slice(it.secs.length);
+    const ids = v => (v ? v.split(' ') : []);
     const pages = [];
     let page, col, left;
     const newCol = () => {
-      if (!page || page.cols.length === cols) { page = { cols: [] }; pages.push(page); }
+      if (!page || page.cols.length === cols) { page = { cols: [], has: new Set() }; pages.push(page); }
       col = []; page.cols.push(col);
       left = H - (pages.length === 1 ? head : contH);
     };
     // Pierwsza strona bywa niższa (tytuł, nuty): szukaj łamu, w którym fragment naprawdę się mieści
     const nextCol = need => { do newCol(); while (need > left && left < H - contH - 1); };
     newCol();
-    secs.forEach(sc => {
+    secs.forEach((full, i) => {
+      const reps = ids(full.el.dataset.reps);
+      const pick = () => (brief[i] && reps.length && reps.every(r => page.has.has(r)) ? brief[i] : full);
+      const push = (x, need) => { col.push(x.el.outerHTML); left -= need; if (x === full) ids(x.el.dataset.has).forEach(r => page.has.add(r)); };
+      let sc = pick();
       const need = sc.h + (col.length ? gap : 0);
-      if (need <= left) { col.push(sc.el.outerHTML); left -= need; return; }
-      if (sc.h <= H - contH && (col.length || (it.sys && left < H - contH - 1))) { nextCol(sc.h); col.push(sc.el.outerHTML); left -= sc.h; return; }
+      if (need <= left) { push(sc, need); return; }
+      if (full.h <= H - contH && (col.length || (it.sys && left < H - contH - 1))) {
+        nextCol(sc.h); sc = pick(); // na nowej stronie refren wraca do całości
+        if (sc.h > left) { nextCol(sc.h); sc = pick(); }
+        push(sc, sc.h); return;
+      }
+      sc = full;
       // dzielimy zwrotkę po wierszach
       let part = [], ph = col.length ? gap : 0;
       const flush = () => { if (!part.length) return; const c = sc.el.cloneNode(false); part.forEach(k => c.appendChild(k.cloneNode(true))); col.push(c.outerHTML); left -= ph; part = []; };
@@ -446,6 +458,16 @@
       const body = cols === 2 ? `<div class="kp-cols"><div>${pg.cols[0].join('')}</div><div>${(pg.cols[1] || []).join('')}</div></div>` : pg.cols[0].join('');
       return `<div class="kp-song" style="${st}">${i === 0 ? songHead(it) : `<div class="kp-meta">${esc(it.title)} (cd.)</div>`}${body}</div>`;
     });
+  }
+
+  // Najmniej stron: refreny wszędzie całe albo (gdy oszczędza to stronę) skrócone, jeśli cały jest już na tej stronie; 1 albo 2 łamy
+  function flowBest(it, f, W, colW, H) {
+    let best = null;
+    for (const short of it.brief ? [false, true] : [false]) for (const cols of [1, 2]) {
+      const p = flow(it, f.base, cols, W, colW, H, short);
+      if (!best || p.length < best.length) best = p;
+    }
+    return best;
   }
 
   // Ile wierszy zawinęło się na dwie linie (wiersze z akordami i bez liczone osobno)
@@ -468,7 +490,7 @@
     return best;
   }
 
-  /** items: [{ id, title, meta, html }]; opts: { format, toc, title, newPage, chords } → { html, css, pages, fmt } */
+  /** items: [{ id, title, meta, html, brief }] (brief: ta sama pieśń z powtórzonymi refrenami skróconymi do początku); opts: { format, toc, title, newPage, chords } → { html, css, pages, fmt } */
   function layout(items, opts) {
     const f = FORMATS[opts.format] || FORMATS.a5;
     const [mt, mr, mb, ml] = f.m;
@@ -479,28 +501,27 @@
 
     // 1) Dla każdej pieśni: największa czcionka, przy której mieści się na jednej stronie
     const blocks = items.map(it0 => {
-      const it = { ...it0, secs: splitSections(it0.html) };
+      const it = { ...it0, secs: splitSections(it0.html), brief: it0.brief && /data-reps=/.test(it0.html) ? splitSections(it0.brief) : null };
+      if (it.brief && it.brief.length !== it.secs.length) it.brief = null;
       const before = it.notes ? placeNotes(it, f, W, H, opts.chords) : [];
       if (before.length) { // nuty dłuższe niż strona: tekst zaczyna się pod ostatnim systemem
-        const one = flow(it, f.base, 1, W, colW, H), two = flow(it, f.base, 2, W, colW, H);
-        return { it, multi: before.concat(two.length < one.length ? two : one) };
+        return { it, multi: before.concat(flowBest(it, f, W, colW, H)) };
       }
-      let lay = null, fallback = null;
-      for (let size = f.base; size >= f.min - 0.01; size -= 0.5) {
-        const r = measure(it, size, W, colW);
-        if (!fallback) fallback = { size, cols: 1, h: r.total, r };
-        if (r.total <= H) { lay = { size, cols: 1, h: r.total }; break; }
-        if (it.secs.length > 1) {
+      // Skrócone refreny mają pierwszeństwo przed mniejszą czcionką: na jednej stronie cały refren i tak widać
+      let lay = null;
+      for (let size = f.base; size >= f.min - 0.01 && !lay; size -= 0.5) for (const secs of it.brief ? [it.secs, it.brief] : [it.secs]) {
+        const r = measure(it, size, W, colW, secs);
+        if (r.total <= H) { lay = { size, cols: 1, h: r.total, secs }; break; }
+        if (secs.length > 1) {
           const sp = bestSplit(r.secs2, r.gap);
           const h2 = r.head + sp.h;
-          if (h2 <= H) { lay = { size, cols: 2, split: sp.k, h: h2 }; break; }
+          if (h2 <= H) { lay = { size, cols: 2, split: sp.k, h: h2, secs }; break; }
         }
       }
       if (lay) return { it, lay, html: blockHtml(it, lay) };
       // Za długa nawet przy najmniejszej czcionce: czytelny rozmiar, ciągły skład na kolejnych stronach
       // (1 albo 2 łamy – co da mniej stron); zwrotki dzielone tylko, gdy same nie mieszczą się w łamie
-      const one = flow(it, f.base, 1, W, colW, H), two = flow(it, f.base, 2, W, colW, H);
-      return { it, multi: two.length < one.length ? two : one };
+      return { it, multi: flowBest(it, f, W, colW, H) };
     });
 
     // 2) Układanie pieśni na stronach (pieśń nigdy nie dzieli się między strony, jeśli mieści się na jednej)
@@ -527,13 +548,13 @@
       if (own.length !== 1 || pg.blocks.length !== 1) continue;
       const b = own[0];
       for (let size = b.lay.size + 0.5; size <= f.base + 1.5 + 0.01; size += 0.5) {
-        const r = measure(b.it, size, W, colW);
+        const secs = b.lay.secs, r = measure(b.it, size, W, colW, secs);
         let lay = null;
         const w = b.lay.cols === 1 ? r.wraps1 : r.wraps2;
-        if (b.wraps === undefined) { const r0 = measure(b.it, b.lay.size, W, colW); b.wraps = b.lay.cols === 1 ? r0.wraps1 : r0.wraps2; }
+        if (b.wraps === undefined) { const r0 = measure(b.it, b.lay.size, W, colW, secs); b.wraps = b.lay.cols === 1 ? r0.wraps1 : r0.wraps2; }
         if (w > b.wraps) break; // większa czcionka łamałaby wiersze – zostaje mniejsza
-        if (b.lay.cols === 1 && r.total <= H) lay = { size, cols: 1, h: r.total };
-        else if (b.lay.cols === 2) { const sp = bestSplit(r.secs2, r.gap); if (r.head + sp.h <= H) lay = { size, cols: 2, split: sp.k, h: r.head + sp.h }; }
+        if (b.lay.cols === 1 && r.total <= H) lay = { size, cols: 1, h: r.total, secs };
+        else if (b.lay.cols === 2) { const sp = bestSplit(r.secs2, r.gap); if (r.head + sp.h <= H) lay = { size, cols: 2, split: sp.k, h: r.head + sp.h, secs }; }
         if (!lay) break;
         b.lay = lay; b.html = blockHtml(b.it, lay); pg.blocks[0] = b.html;
       }

@@ -1611,7 +1611,7 @@
         <div class="setrow"><div>System fletu<div class="d">różnią się chwytami f, fis i gis</div></div><div class="seg-ctl">${Object.entries(fluteSystems).map(([v, n]) => `<button data-fsys="${v}" class="${settings.fluteSystem === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>` : ''}` : ''}
         <div class="setrow"><div>Każda pieśń od nowej strony<div class="d">wyłączone: krótkie pieśni dzielą stronę</div></div>${psw('newPage')}</div>
         <div class="setrow"><div style="flex:1">Tytuł na pierwszej stronie<input id="p-title" type="text" value="${esc(o.title)}" placeholder="np. Kolędy – Wigilia 2026" style="margin-top:6px;width:100%"></div></div>
-        <p class="d" style="margin:8px 0 0">Każda pieśń mieści się na jednej stronie: dłuższe dostają mniejszą czcionkę albo dwa łamy, ale nie mniejszą niż czytelna. Tylko bardzo długie, zwłaszcza z nutami, przechodzą na kolejną stronę.</p></div>
+        <p class="d" style="margin:8px 0 0">Każda pieśń mieści się na jednej stronie: dłuższe mają powtórzone refreny skrócone do początku, dwa łamy albo mniejszą, ale czytelną czcionkę. Tylko bardzo długie, zwłaszcza z nutami, przechodzą na kolejną stronę, a refren jest na niej znów cały.</p></div>
       <div class="btns" style="margin:4px 0 24px"><button class="btn" id="p-go"${printList.length ? '' : ' disabled'}>${icon('print', 'width="18" height="18"')} Utwórz PDF / drukuj</button></div>
       </div></main>`;
   }
@@ -1686,14 +1686,14 @@
       const items = printList.map(id => {
         const s = byId[id], p = prefs(id);
         const nt = notes[id], flute = !!(nt && nt.abc && o.flute), t = flute ? octaveless(nt.transpose) : p.t; // z fletem tekst ma te same akordy co nuty
-        const r = Kol.renderSong(songFor(s), { transpose: t, notation: settings.notation, chords: o.chords ? 'show' : 'hide', repeatChords: false });
+        const text = refrains => Kol.renderSong(songFor(s), { transpose: t, notation: settings.notation, chords: o.chords ? 'show' : 'hide', repeatChords: false, refrainChords: true, refrains }).html;
         const meta = [];
         if (flute) meta.push(`flet prosty${nt.transpose ? `, tonacja ${signed(nt.transpose)}` : ''}${o.chords && s.song.capo ? ', gitara bez kapodastra' : ''}`);
         else if (nt && nt.scans && (o.flute || o.names !== 'off')) meta.push('tylko skan nut: bez liter i dopasowania do fletu');
         if (!flute && o.chords && s.song.capo) meta.push(`Kapodaster: ${s.song.capo}. próg`);
         if (!flute && o.chords && p.t) meta.push(`transpozycja ${p.t > 0 ? '+' : ''}${p.t}`);
         if (o.chords && nt && nt.scans && (((notesShift(s) || 0) - p.t) % 12)) meta.push('nuty w innej tonacji niż akordy');
-        return { id, notes: nt, title: s.song.title, meta: meta.join(' · '), html: r.html };
+        return { id, notes: nt, title: s.song.title, meta: meta.join(' · '), html: text('full'), brief: text('short') };
       });
       let res;
       try { res = KolPrint.layout(items, { format: o.format, toc: o.toc, title: o.title, newPage: o.newPage, chords: o.chords }); }
