@@ -43,7 +43,7 @@
   const DEFAULTS = {
     theme: 'auto', notation: 'pl', chords: 'show', repeatChords: true, fontSize: 19, keepScreenOn: true, volumeKeys: true,
     books: ['koledy'], sessionBooks: null, speedLevel: 10, serverUrl: 'https://spiewajmy.gaw.ovh', hostName: 'Prowadzący', channel: 'stable', followMe: true, diagrams: true, autoSongs: true, instrument: 'guitar',
-    notesMode: false, notesZoom: 100, flute: false, fluteSystem: 'niem', noteNames: 'off', simpleChords: false,
+    notesMode: false, notesZoom: 100, flute: false, fluteSystem: 'niem', noteNames: 'off', simpleChords: false, refrains: 'auto',
   };
   const settings = Object.assign({}, DEFAULTS, store.get('settings', {}));
   if (/^https?:\/\/koledujmy\./.test(settings.serverUrl)) settings.serverUrl = DEFAULTS.serverUrl; // dawny adres
@@ -223,7 +223,7 @@
     const g = gate();
     if (g) { app.innerHTML = renderGate(g); bindGate(); renderBanner(); return; }
     if (view.name === 'list') app.innerHTML = renderList();
-    else if (view.name === 'song') { app.innerHTML = renderSongView(); if (viewTrackId !== view.id) { viewTrackId = view.id; trackSongView(view.id); } }
+    else if (view.name === 'song') { fitRefrains(app); if (viewTrackId !== view.id) { viewTrackId = view.id; trackSongView(view.id); } }
     else if (view.name === 'session') app.innerHTML = renderSession();
     else if (view.name === 'add') app.innerHTML = renderAdd();
     else if (view.name === 'settings') app.innerHTML = renderSettings();
@@ -592,6 +592,17 @@
       <main><div class="wrap linkview"><p>Tekst i chwyty tej piosenki są na stronie ${esc(host)}.</p><button class="btn" id="l-open">Otwórz ${esc(host)}</button>
       <p class="d">Masz własny tekst z chwytami? Dodaj go, a piosenka otworzy się tutaj, także bez internetu.</p><button class="btn sec2" id="l-add">Dodaj własny tekst</button></div></main>`;
   }
+  // Refreny: całe, jeśli pieśń mieści się na ekranie; skrócone do początku, jeśli dzięki temu się zmieści; a gdy i tak trzeba przewijać – całe
+  function fitRefrains(app) {
+    const draw = m => { view.refrains = m; app.innerHTML = renderSongView(); };
+    if (settings.refrains !== 'auto') { draw(settings.refrains); return; }
+    const fits = () => { const el = $('#songtext', app); return !el || !$('[data-reps]', el) || Kol.fitsAbove(el, window.innerHeight - ($('.tools', app)?.offsetHeight || 0)); };
+    draw('full'); if (fits()) return;
+    draw('short'); if (!fits()) draw('full');
+  }
+  let refitTimer = null;
+  window.addEventListener('resize', () => { clearTimeout(refitTimer); refitTimer = setTimeout(refitRefrains, 200); });
+  function refitRefrains() { if (view.name === 'song' && settings.refrains === 'auto' && $('#songtext [data-reps]')) keepScroll(render); }
   function renderSongView() {
     const s = byId[view.id];
     if (!s) return '<div class="empty">Nie ma takiej pieśni.</div>';
@@ -599,7 +610,7 @@
     const p = prefs(s.id);
     const mode = p.c || settings.chords;
     const vOn = variantOn(s);
-    const r = Kol.renderSong(songFor(s), { transpose: p.t, notation: settings.notation, chords: mode, repeatChords: settings.repeatChords });
+    const r = Kol.renderSong(songFor(s), { transpose: p.t, notation: settings.notation, chords: mode, repeatChords: settings.repeatChords, refrains: view.refrains });
     view.rendered = r;
     const nm = notesOn(s);
     const capoInfo = [];
@@ -644,7 +655,7 @@
       </div></div>`;
   }
 
-  function changeFontSize(d) { settings.fontSize = Math.max(12, Math.min(40, settings.fontSize + d)); saveSettings(); applyTheme(); }
+  function changeFontSize(d) { settings.fontSize = Math.max(12, Math.min(40, settings.fontSize + d)); saveSettings(); applyTheme(); refitRefrains(); }
   function songMenu() {
     const s = byId[view.id];
     const inQueue = Session.active && Session.queue.some(q => q.id === s.id);
@@ -1254,6 +1265,7 @@
       <div class="card"><h2>Wygląd</h2>
         <div class="setrow"><div>Motyw</div>${seg('theme', [['auto', 'Auto'], ['light', 'Jasny'], ['dark', 'Ciemny']])}</div>
         <div class="setrow"><div>Wielkość tekstu</div><div class="grp"><button class="ib" data-fsset="-1">${icon('minus')}</button><span class="v">${settings.fontSize}</span><button class="ib" data-fsset="1">${icon('plus')}</button></div></div>
+        <div class="setrow"><div>Powtarzane refreny<div class="d">Auto: całe; tylko początek, gdy dzięki temu pieśń mieści się na ekranie bez przewijania</div></div>${seg('refrains', [['auto', 'Auto'], ['full', 'Całe'], ['short', 'Początek']])}</div>
         <div class="setrow"><div>Nie wygaszaj ekranu<div class="d">podczas śpiewania i sesji</div></div>${sw('keepScreenOn')}</div></div>
       <div class="card"><h2>Akordy</h2>
         <div class="setrow"><div>Zapis akordów<div class="d">polski: a, H, B · międzynarodowy: Am, B, Bb</div></div>${seg('notation', [['pl', 'Polski'], ['int', 'Międzynar.']])}</div>

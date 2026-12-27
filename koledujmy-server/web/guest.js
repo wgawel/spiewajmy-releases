@@ -92,7 +92,8 @@
 
   function followLine(li) {
     if (li === undefined || li === null) return;
-    const el = $(`#songtext .ln[data-li="${li}"]`);
+    // w skróconym refrenie nie ma dalszych wierszy: wtedy najbliższy wcześniejszy
+    const el = $(`#songtext .ln[data-li="${li}"]`) || $$('#songtext .ln').filter(x => +x.dataset.li < li).pop();
     if (!el) return;
     $$('#songtext .ln.cur').forEach(x => x.classList.remove('cur'));
     if (tv) el.classList.add('cur');
@@ -122,6 +123,14 @@
     if (c.cho) { if (live.cho !== c.cho) live = { cho: c.cho, song: Kol.parseSong(c.cho) }; return { id: c.id, song: live.song }; }
     const s = byId[c.id]; return s && !s.stub ? s : null;
   }
+  let refr = 'full'; // powtarzane refreny: całe albo sam początek (jak w aplikacji: skrót tylko, gdy dzięki niemu nie trzeba przewijać)
+  function fitRefrains() {
+    const el = () => $('#songtext'); if (!el()) return;
+    const draw = m => { refr = m; $('main .wrap').innerHTML = nowHtml(); if (tv) fitTv(); };
+    const fits = () => Kol.fitsAbove(el(), window.innerHeight - ((tv ? $('#tvfoot') : $('.tabs'))?.offsetHeight || 0));
+    draw('full'); if (!$('[data-reps]', el()) || fits()) return;
+    draw('short'); if (!fits()) draw('full');
+  }
   function nowHtml() {
     if (status === 'fatal') return `<div class="wait"><b>${esc(lastErr)}</b>Sprawdź link lub kod sesji.</div>`;
     const s = liveSong();
@@ -129,7 +138,7 @@
       return `<div class="wait"><b>${state ? 'Za chwilę zaczynamy' : 'Łączenie z sesją…'}</b>${state ? 'Prowadzący jeszcze nie wybrał pieśni. Możesz zaproponować swoją w zakładce „Pieśni”.' : ''}</div>`;
     }
     const mode = opts.chords ? (state.current.mode === 'hide' ? 'show' : state.current.mode || 'show') : 'hide';
-    const r = Kol.renderSong(state.current.v && Kol.applyVariant ? Kol.applyVariant(s.song, 0) : s.song, { transpose: state.current.t || 0, notation: opts.notation || 'pl', chords: mode, repeatChords: state.current.rep !== false });
+    const r = Kol.renderSong(state.current.v && Kol.applyVariant ? Kol.applyVariant(s.song, 0) : s.song, { transpose: state.current.t || 0, notation: opts.notation || 'pl', chords: mode, repeatChords: state.current.rep !== false, refrains: refr });
     const capo = opts.chords && mode === 'easy' && r.capo ? `<span class="capo">Kapodaster: ${r.capo}. próg</span>` : (opts.chords && s.song.capo && mode !== 'easy' ? `<span class="capo">Kapodaster: ${s.song.capo}. próg</span>` : '');
     return `<div class="song${mode === 'hide' ? ' no-chords' : ''}${tv ? ' tvcols' : ''}" id="songtext">
       <h2 style="font-family:'Noto Serif',Georgia,serif;margin:10px 0 2px;font-size:1.25em">${esc(s.song.title)}</h2>
@@ -174,6 +183,7 @@
     renderTop();
     bind();
     if (tv) { renderTvFoot(); fitTv(); }
+    if (tab === 'now' || tv) fitRefrains();
     if ((tab === 'now' || tv) && state && state.current) requestAnimationFrame(() => followLine(state.current.li));
   }
 
@@ -200,7 +210,8 @@
       fs = Math.round(fs * 0.92); document.body.style.setProperty('--tvfs', fs + 'px');
     }
   }
-  window.addEventListener('resize', () => { if (tv) fitTv(); });
+  let refit = null;
+  window.addEventListener('resize', () => { if (tv) fitTv(); clearTimeout(refit); refit = setTimeout(() => { if (tab === 'now' || tv) fitRefrains(); }, 200); });
 
   function preview(id) {
     const s = byId[id]; if (!s) return;

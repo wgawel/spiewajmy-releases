@@ -483,8 +483,145 @@
     return { ...song, ...own, abc: v.abc || song.abc, sections };
   }
 
+  // ---------- Refreny: w całości albo sam początek ----------
+  /** Czy cały tekst pieśni kończy się nad podaną wysokością ekranu (liczoną od góry strony, bez przewijania). */
+  function fitsAbove(el, bottom) { return [...el.querySelectorAll('.sec')].every(x => x.getBoundingClientRect().bottom + global.scrollY <= bottom); }
+  const REP_END = /\s*\((?:\d+\s*x|x\s*\d+|bis)[^)]*\)\s*$/i;           // „(2x)”, „(bis W, 4 wiersze)”
+  const HEADER = /^(?:ref(?:ren)?|zwr(?:otka)?|\d{1,2}\.?\s*(?:zwrotka)?)\s*[.:]?$/i; // wiersz z samym „Ref.”, „2.” albo „2 zwrotka”
+  const REF_WORD = /^\s*ref(?:ren)?\s*[.:]?\s*$/i;
+  const isRefNote = l => (l.comment ? l.chorusRef || REF_WORD.test(l.text) || /^ref(?:ren)?[.:]\s.*…\s*(?:\(.*\))?$/i.test(l.text) : REF_WORD.test(lineText(l))); // {chorus}, {comment: Ref.}, {comment: Ref. Początek…}, samo „Ref.”
+  const flat = t => t.replace(REP_END, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); // bez odstępów: „P OŚRODKU” = „POŚRODKU”
+  const isCaps = l => { const t = lineText(l).replace(REP_END, ''); return /\p{Lu}\s?\p{Lu}/u.test(t) && t === t.toUpperCase(); };
+  const lineChords = l => !!(l.trail || l.parts.some(p => p.chord || p.chords));
+  const wordsPl = n => (n === 1 ? 'wiersz' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'wiersze' : 'wierszy');
+
+  /** Początek powtórzonego fragmentu: pierwszy wiersz z chwytami i „…”, z dopiskiem „(2x)”, jeśli był. */
+  function shortLines(lines) {
+    const head = HEADER.test(lineText(lines[0]).trim()) && lines.length > 1 ? 1 : 0, first = lines[head];
+    const rep = /\((\d+)\s*x/i.exec((REP_END.exec(lineText(lines[lines.length - 1])) || [''])[0]);
+    const parts = first.parts.map(p => ({ ...p }));
+    let i = parts.length - 1;
+    parts[i].text = parts[i].text.replace(REP_END, '');
+    while (i > 0 && !parts[i].text.trim() && !(parts[i].chord || parts[i].chords)) { parts.pop(); i--; }
+    parts[i].text = parts[i].text.replace(/[\s,.;:!?–—-]+$/, '') + '…' + (rep ? ` (${rep[1]}x)` : '');
+    return [...lines.slice(0, head), { ...first, parts }];
+  }
+  /** Pełny fragment w miejscu skrótu: tekst i chwyty z pierwszego wystąpienia, numer wiersza i etykieta ze skrótu. */
+  function fullLines(src, at, rep) {
+    const own = src.filter(l => !HEADER.test(lineText(l).trim()));
+    return own.map((l, i) => {
+      const o = { ...l, li: at.li, label: i ? '' : at.label || '' };
+      if (i === own.length - 1) {
+        const parts = l.parts.map(p => ({ ...p })), e = parts[parts.length - 1];
+        if (rep && !REP_END.test(lineText(l))) e.text += `  (${rep}x${own.length > 1 ? `, ${own.length} ${wordsPl(own.length)}` : ''})`;
+        o.parts = parts;
+      }
+      return o;
+    });
+  }
   /**
-   * opts: { transpose, notation ('pl'|'int'), chords ('show'|'hide'|'easy'), repeatChords (bool) }
+   * Fragmenty, które się powtarzają (refreny, odpowiedzi wszystkich): zapisane drugi raz w całości, początkiem z „…” albo {chorus}.
+   * mode: 'full' – wszędzie całe, 'short' – powtórzenia tylko początkiem. Pierwsze wystąpienie jest zawsze całe.
+   * Zwraca sekcje; sec.reps = numery powtórzeń w sekcji, sec.has = numery fragmentów, które sekcja ma w całości.
+   * Wiersze zachowują numer (li) z zapisu pieśni, żeby gość z innym widokiem przewijał się do tego samego miejsca.
+   */
+  function refrains(song, mode, withChords) {
+    const known = []; // { key, caps, chorus, lines }
+    const out = [];
+    let afterRefNote = false; // {comment: Refren} przed tekstem refrenu
+    /** Fragment, którego początkiem jest skrót „…”: cały blok albo (tylko odpowiedzi wszystkich) jego część od któregoś wiersza. */
+    const source = (lines, caps) => {
+      const q = lines.map(l => flat(lineText(l))).join(''); if (q.length < 5) return null;
+      const more = k => k.key.startsWith(q) && (k.lines.length > lines.length || k.key.length > q.length);
+      const hit = known.filter(more), k = hit.filter(x => x.caps === caps).pop() || hit.pop();
+      if (k) return k;
+      if (!caps || q.length < 8) return null;
+      for (const b of [...known].reverse()) if (b.caps) for (let i = 1; i < b.lines.length; i++) {
+        const part = { key: b.lines.slice(i).map(l => flat(lineText(l))).join(''), caps, chorus: false, lines: b.lines.slice(i) };
+        if (more(part)) { known.push(part); return part; }
+      }
+      return null;
+    };
+    const put = (sec, type, label, lines, has, rep) => {
+      if (!lines.length) return;
+      const same = out[out.length - 1];
+      const o = same && same.from === sec && same.type === type ? same : null;
+      const t = o || { type, label, lines: [], reps: [], has: [], from: sec };
+      if (!o) out.push(t);
+      t.lines.push(...lines);
+      if (rep !== null) t.reps.push(rep);
+      if (has !== null) t.has.push(has);
+    };
+    song.sections.forEach((sec, si) => {
+      const content = sec.lines.filter(l => !l.comment);
+      const mixed = content.some(isCaps) && content.some(l => !isCaps(l)); // śpiewy Drogi: wielkie litery to odpowiedź wszystkich
+      const runs = []; let run = null;
+      sec.lines.forEach(l => {
+        if (l.comment || (content.length === 1 && isRefNote(l))) { runs.push({ note: l.comment ? l : { ...l, comment: true, text: 'Ref.' } }); run = null; return; }
+        if (!run || run.end || (l.label && run.lines.length) || (mixed && isCaps(l) !== run.caps)) { run = { lines: [], caps: isCaps(l) }; runs.push(run); }
+        run.lines.push(l);
+        run.end = run.caps && /…\s*$/.test(lineText(l)); // po „JEZUS WSZEDŁ DO JERYCHA…” może stać skrót innego refrenu
+      });
+      for (let i = 0; i < runs.length; i++) { // skrót na końcu dłuższej odpowiedzi: „KOCHAM CIĘ, PANIE… / FALE ŚMIERCI OGARNIAŁY MNIE…”
+        const r = runs[i]; if (!r.end || r.lines.length < 2 || source(r.lines, true)) continue;
+        const at = r.lines.findIndex((l, j) => j && source(r.lines.slice(j), true));
+        if (at > 0) runs.splice(i, 1, { lines: r.lines.slice(0, at), caps: true }, { lines: r.lines.slice(at), caps: true });
+      }
+      let label = sec.label;
+      const lab = () => { const x = label; label = ''; return x; };
+      runs.forEach((r, ri) => {
+        if (r.note) {
+          const l = r.note;
+          if (isRefNote(l) && !(!l.chorusRef && (runs[ri + 1] || {}).lines)) {
+            const next = song.sections[si + 1];
+            // „{comment: Refren}” bywa nagłówkiem: refren stoi zaraz pod nim, także po pustym wierszu
+            const nextKey = next ? next.lines.filter(x => !x.comment).map(x => flat(lineText(x))).join('') : '';
+            const heading = !l.chorusRef && ri === runs.length - 1 && known.some(x => x.chorus && x.key === nextKey);
+            const rep = (/\((\d+)\s*x/i.exec(l.text) || [])[1], q = flat(l.text.replace(/^\s*(?:ref(?:ren)?|rit)\s*[.:]*\s*/i, ''));
+            const ch = known.filter(k => k.chorus), k = heading ? null : q ? [...ch, ...known].reverse().find(x => x.key.startsWith(q)) : ch[ch.length - 1];
+            if (k) {
+              const id = known.indexOf(k), twice = REP_END.test(lineText(k.lines[k.lines.length - 1])), name = 'Ref.' + (rep && !twice ? ` (${rep}x)` : '');
+              const own = si + ':' + ri; // osobna sekcja, tak samo w obu widokach
+              if (mode === 'full') put(own, 'chorus', name, fullLines(k.lines, { li: l.li }), id, id);
+              else put(own, 'plain', '', [{ ...l, text: q ? l.text : `${name} ${lineText(shortLines(k.lines.filter(x => !HEADER.test(lineText(x).trim())))[0])}` }], null, id);
+              return;
+            }
+          }
+          afterRefNote = /^ref(?:ren)?\b/i.test(l.text);
+          put(si, sec.type, lab(), [l], null, null);
+          return;
+        }
+        const text = r.lines.map(lineText), body = text.filter(t => !HEADER.test(t.trim()));
+        const key = body.map(flat).join(''), last = body[body.length - 1] || '';
+        const chorus = sec.type === 'chorus' || afterRefNote || /^ref/i.test(text[0].trim()) || /^ref/i.test(r.lines[0].label || '');
+        afterRefNote = false;
+        const cut = /(?:…|\.{3})\s*$/.test(last.replace(REP_END, ''));
+        if (cut) { // „W. POŚRODKU WIELKIEGO TŁUMU…”
+          const k = source(r.lines, r.caps);
+          if (k) {
+            const id = known.indexOf(k), rep = (/\((\d+)\s*x/i.exec((REP_END.exec(last) || [''])[0]) || [])[1];
+            if (mode === 'full') put(si, sec.type, lab(), fullLines(k.lines, r.lines[0], rep), id, id);
+            else put(si, sec.type, lab(), r.lines, null, id);
+            return;
+          }
+        }
+        let k = body.length > 1 && key ? known.find(x => x.key === key && x.caps === r.caps) : null;
+        if (k) {
+          const id = known.indexOf(k), bare = withChords && !r.lines.some(lineChords) && k.lines.some(lineChords) && k.lines.length === r.lines.length;
+          const lines = bare ? r.lines.map((l, i) => ({ ...l, parts: k.lines[i].parts.map((p, j, a) => ({ ...p, rep: true, text: p.text })), trail: k.lines[i].trail, trailRep: true })) : r.lines;
+          if (mode === 'full') put(si, sec.type, lab(), lines, id, id);
+          else put(si, sec.type, lab(), shortLines(lines), null, id);
+          return;
+        }
+        if (key && !cut) known.push({ key, caps: r.caps, chorus, lines: r.lines });
+        put(si, sec.type, lab(), r.lines, key && !cut ? known.length - 1 : null, null);
+      });
+    });
+    return out;
+  }
+
+  /**
+   * opts: { transpose, notation ('pl'|'int'), chords ('show'|'hide'|'easy'), repeatChords (bool), refrains ('full'|'short'; bez tego jak w zapisie), refrainChords (bool) }
    * Zwraca { html, capo, shapeShift, chordsUsed: [nazwy] }
    */
   function renderSong(song, opts) {
@@ -514,9 +651,11 @@
     }
 
     let html = '';
-    for (const s of song.sections) {
+    const secs = opts.refrains ? refrains(song, opts.refrains, show && (opts.repeatChords || opts.refrainChords)) : song.sections;
+    for (const s of secs) {
       const cls = 'sec sec-' + s.type;
-      html += `<section class="${cls}">`;
+      const ids = (k, v) => (v && v.length ? ` data-${k}="${v.join(' ')}"` : '');
+      html += `<section class="${cls}"${ids('reps', s.reps)}${ids('has', s.has)}>`;
       if (s.label) html += `<div class="slabel">${esc(s.label)}</div>`;
       const content = s.lines.filter(l => !l.comment);
       const pat = patterns[groupOf(s)];
@@ -553,7 +692,7 @@
           body = `<span class="tx">${esc(lineText(l))}</span>`;
         }
         let trail = '';
-        if (show && l.trail) trail = `<span class="trail">${tokHtml(l.trail)}</span>`;
+        if (show && l.trail) trail = `<span class="trail${l.trailRep ? ' rep' : ''}">${tokHtml(l.trail)}</span>`;
         else if (show && pl && pl.trail) trail = `<span class="trail rep">${tokHtml(pl.trail)}</span>`;
         html += `<div class="ln${allCaps ? ' all' : ''}${inline ? ' has-inl' : ''}" data-li="${l.li}">${lab}${body}${trail}</div>`;
         ci++;
@@ -1077,7 +1216,7 @@ A pokój na ziemi. | C G C`;
     return st ? `<span class="stage st-${st.id}">${st.name}</span>` : '';
   }
   global.Kol = {
-    parseChord, chordName, flatNames, tokenizeChords, parseSong, renderSong, applyVariant, voicings, ukeVoicings, diagramSvg, strumHtml, bestCapo,
+    parseChord, chordName, flatNames, tokenizeChords, parseSong, renderSong, refrains, fitsAbove, applyVariant, voicings, ukeVoicings, diagramSvg, strumHtml, bestCapo,
     allChords, hasChords, easyChord, normalize, searchIndex, searchSongs, firstLyrics, lineText, slugify, esc, AI_PROMPT, simplify, fromPlainText, ocrToText, isChordLine,
     PL_NAMES, INT_NAMES, BOOKS, booksOf, hasText, parseRefs, matchesRef, STAGES, stageOf, stageHtml,
   };
