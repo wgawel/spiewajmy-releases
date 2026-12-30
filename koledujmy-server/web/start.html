@@ -21,9 +21,8 @@
   .card h2 small { font-family: system-ui, sans-serif; font-size: 13px; color: var(--fg2); font-weight: 400; margin-left: 6px; }
   ol { margin: 8px 0 0; padding-left: 22px; color: var(--fg2); }
   ol li { margin: 3px 0; }
-  .join { display: flex; gap: 8px; margin-top: 10px; }
-  .join input { flex: 1; min-width: 0; font: inherit; font-size: 18px; letter-spacing: .15em; text-transform: uppercase; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
   .foot { text-align: center; color: var(--fg2); font-size: 13px; padding: 16px 12px 40px; }
+  .foot a { color: var(--acc); display: inline-block; padding: 8px 4px; }
 </style>
 </head>
 <body>
@@ -57,13 +56,8 @@
     <p>Cały śpiewnik w przeglądarce – na laptopie, tablecie albo telewizorze. W Chrome i Edge można go zainstalować jak aplikację (ikona w pasku adresu).</p>
     <div class="btns"><a class="btn" href="/app/">Otwórz w przeglądarce</a></div>
   </div>
-  <div class="card" id="guest">
-    <h2>Dołącz do wspólnego śpiewania</h2>
-    <p>Masz kod sesji od prowadzącego? Wpisz go (albo zeskanuj kod QR aparatem).</p>
-    <form class="join" action="/" method="get"><input name="r" placeholder="KOD" maxlength="12" autocomplete="off" autocapitalize="characters" required pattern="[A-Za-z0-9]{3,12}"><button class="btn">Dołącz</button></form>
-  </div>
 </div>
-<div class="foot">Śpiewajmy</div>
+<div class="foot">Masz kod sesji od prowadzącego? <a href="/dolacz">Dołącz do wspólnego śpiewania</a></div>
 <script>
   // Najpierw karta urządzenia, z którego ktoś wszedł
   (function () {

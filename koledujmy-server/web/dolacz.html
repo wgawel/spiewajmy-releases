@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Śpiewajmy – dołącz do wspólnego śpiewania</title>
+<meta name="description" content="Wpisz kod sesji od prowadzącego i śpiewajcie razem">
+<meta name="theme-color" content="#7a1520">
+<link rel="icon" type="image/png" href="/app/icon-192.png">
+<link rel="apple-touch-icon" href="/app/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css">
+<script>try { if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark'; } catch (e) {}</script>
+<style>
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .hero { text-align: center; padding: 36px 12px 8px; }
+  .hero img { width: 84px; height: 84px; border-radius: 20px; box-shadow: var(--shadow); }
+  .hero h1 { font-family: "Noto Serif", Georgia, serif; font-size: 32px; margin: 12px 0 4px; color: var(--acc); }
+  .hero p { color: var(--fg2); margin: 0 auto; max-width: 30em; }
+  .wrap { max-width: 560px; }
+  .join { display: flex; gap: 8px; margin-top: 10px; }
+  .join input { flex: 1; min-width: 0; font: inherit; font-size: 18px; letter-spacing: .15em; text-transform: uppercase; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+  .foot { text-align: center; color: var(--fg2); font-size: 13px; padding: 16px 12px 40px; }
+  .foot a { color: var(--acc); display: inline-block; padding: 8px 4px; }
+</style>
+</head>
+<body>
+<div class="hero">
+  <img src="/app/apple-touch-icon.png" alt="">
+  <h1>Śpiewajmy</h1>
+</div>
+<div class="wrap">
+  <div class="card">
+    <h2>Dołącz do wspólnego śpiewania</h2>
+    <p>Masz kod sesji od prowadzącego? Wpisz go (albo zeskanuj kod QR aparatem).</p>
+    <form class="join" action="/" method="get"><input name="r" placeholder="KOD" maxlength="12" autocomplete="off" autocapitalize="characters" required pattern="[A-Za-z0-9]{3,12}"><button class="btn">Dołącz</button></form>
+  </div>
+</div>
+<div class="foot"><a href="/">Pobierz aplikację albo otwórz śpiewnik</a></div>
+</body>
+</html>

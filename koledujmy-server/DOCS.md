@@ -14,6 +14,7 @@ Sprawdzenie działania: `https://…/health` zwraca `{"ok":true,…}`.
 
 ## Śpiewnik w przeglądarce (iPhone)
 Strona główna `https://…/` pozwala wybrać: Android (pobranie APK, także pod `/android`), iPhone albo przeglądarkę.
+Kod wspólnego śpiewania wpisuje się na osobnej stronie `https://…/dolacz` (mały link na dole strony głównej). Kody QR i linki `/?r=KOD` prowadzą od razu do sesji.
 Pod adresem `https://…/app/` działa cały śpiewnik jako aplikacja internetowa (PWA).
 Na iPhonie: otwórz adres w Safari → *Udostępnij* → *Do ekranu początkowego*. Po pierwszym uruchomieniu działa bez internetu
 i aktualizuje się sama po aktualizacji dodatku.

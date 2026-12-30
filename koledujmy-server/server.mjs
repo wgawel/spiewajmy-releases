@@ -22,7 +22,7 @@ function oldAddress(req, res, url) {
     return;
   }
   if (/^\/(api|songs|notes)\//.test(p)) { res.writeHead(410, { 'content-type': MIME['.json'], ...HEAD }); res.end(JSON.stringify({ error: 'Adres się zmienił: ' + NEW_URL })); return; }
-  const to = NEW_URL + (/^\/(app\/|admin|android|apk|s\/[A-Za-z0-9]+)?$/.test(p) ? p : '/') + (/^\?r=[A-Za-z0-9]{3,12}$/.test(url.search) ? url.search : '');
+  const to = NEW_URL + (/^\/(app\/|admin|android|apk|dolacz|s\/[A-Za-z0-9]+)?$/.test(p) ? p : '/') + (/^\?r=[A-Za-z0-9]{3,12}$/.test(url.search) ? url.search : '');
   res.writeHead(200, { 'content-type': MIME['.html'], ...HEAD });
   res.end(`<!doctype html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Śpiewajmy – nowy adres</title>
 <style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:18px/1.5 system-ui,sans-serif;background:light-dark(#fbf7ef,#0f1420);color:light-dark(#2a211b,#eee8dc)}main{max-width:30em;padding:24px}h1{font:600 30px/1.25 Georgia,serif;margin:0 0 12px}a.b{display:inline-block;margin-top:12px;padding:13px 22px;border-radius:24px;background:#a4202e;color:#fff;text-decoration:none;font-weight:600}p{margin:0 0 10px}</style></head>
@@ -41,6 +41,7 @@ const server = http.createServer(async (req, res) => {
     if (await handleSongs(req, res, url)) return;
     let p = decodeURIComponent(url.pathname);
     if (p === '/admin') p = '/admin.html'; // panel administratora: propozycje pieśni
+    if (p === '/dolacz' || p === '/dolacz/') p = '/dolacz.html'; // wpisanie kodu sesji
     if (p === '/app') { res.writeHead(301, { location: '/app/' }); res.end(); return; }
     if (p === '/android' || p === '/apk') return redirectApk(res);
     if (p === '/' && !url.searchParams.get('r')) p = '/start.html'; // strona startowa: Android / iPhone / przeglądarka
